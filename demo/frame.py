@@ -12,7 +12,7 @@ PY = Y + BAR                 # page top edge
 R = 16                       # window corner radius
 
 
-def build(out_dir, url="gin-cs.github.io/anchor-f1", name="frame-bg.png"):
+def build(out_dir, url="giakhanh-trieu.github.io/anchor-f1", name="frame-bg.png"):
     bg = background(W, H)
     sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ImageDraw.Draw(sh).rounded_rectangle([X, Y + 10, X + PW, PY + PH + 14], radius=R, fill=(0, 0, 0, 150))

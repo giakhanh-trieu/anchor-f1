@@ -4,7 +4,7 @@ Sections 1 to 7 are the 3-minute script from the hackathon on Dec 4, 2026, and t
 13 tests) are as of that day. The finalist-round video and live path are further down.
 
 Setup before you go up: Chrome on `http://localhost:5173/#today` (live Qoder mode), the Qoder app open on the
-Automations page in a second window, and the public link `https://gin-cs.github.io/anchor-f1/` ready to share.
+Automations page in a second window, and the public link `https://giakhanh-trieu.github.io/anchor-f1/` ready to share.
 If the venue Wi-Fi is bad, use the public link: same app; the built-in samples replay recorded live Qoder runs, and anything typed runs offline, instantly.
 
 ---
@@ -75,7 +75,7 @@ also the runtime brain." → close line.
 
 ## Finalist round: video and live path
 
-The video `web/anchor-demo.mp4` (1:39, also at https://gin-cs.github.io/anchor-f1/anchor-demo.mp4) tells one story from start to end, with no part repeated:
+The video `web/anchor-demo.mp4` (1:39, also at https://giakhanh-trieu.github.io/anchor-f1/anchor-demo.mp4) tells one story from start to end, with no part repeated:
 
 1. **The problem** (0:00): Mei's internship offer asks for CPT paperwork, but the job starts after she graduates. File the wrong form and she can lose her status.
 2. **What Anchor is** (0:09), over Today: her deadlines across immigration, taxes, scholarships, loans and jobs, each checked against official rules.

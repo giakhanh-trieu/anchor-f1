@@ -1,7 +1,7 @@
 # Changelog
 
 The version judged at the Berkeley AI Builders Hackathon (Dec 4, 2026) is tagged
-[`hackathon-final`](https://github.com/Gin-CS/anchor-f1/tree/hackathon-final). Everything below was added after
+[`hackathon-final`](https://github.com/giakhanh-trieu/anchor-f1/tree/hackathon-final). Everything below was added after
 Anchor was named a top-10 finalist; the finalist email allowed improvements, bug fixes and polish before the final review.
 The core loop is the same one: paste text, the agent turns it into rule-grounded deadlines, the timeline and
 Status Shield keep the student in status. The new pages plug into the same rule library and rule engine.
