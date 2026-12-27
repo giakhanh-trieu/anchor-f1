@@ -98,8 +98,9 @@ date math, so a model can never miscompute a legal deadline.
   recorded live runs (labeled with their real time and date), and typed text uses an offline extractor with the same
   output schema.
 - **Finalist round:** four more Qoder agent tasks ran in parallel (My Documents, Travel check, Ask Anchor and a polish
-  pass). Each wrote its plan to `.qoder/specs/` before coding. A Qoder Automation ("Anchor Morning Watch") is scheduled
-  every morning at 9:00 and writes a brief while the Qoder app is open; its briefs are in `docs/briefs/`.
+  pass). Each wrote its plan to `.qoder/specs/` before coding. A Qoder Automation ("Anchor Morning Watch") ran
+  every morning at 9:00 and wrote a brief while the Qoder app was open; its briefs from December 4 to 6 are in
+  `docs/briefs/`. It no longer runs.
 - The prompts are in `docs/qoder-prompts/` and the build log is on the app's "How it's built" page.
 
 ## Run it
