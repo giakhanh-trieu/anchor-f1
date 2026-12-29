@@ -1152,6 +1152,12 @@ function redate(item, date) {
   item.why = `${item.why || ""} Rule engine set the date to ${date} (model said ${modelDate}).`.trim();
 }
 
+// "within 10 days", "within 5 business days", "within two weeks", "within a month". The only definition of a relative
+// length of time: the date check and the no-deadline check below both read it through relativeWindows.
+const NUMBER_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+const WITHIN = new RegExp(`\\bwithin (\\d{1,3}|a|${NUMBER_WORDS.join("|")}) (business |calendar )?(day|week|month)s?\\b`, "g");
+const countOf = (word) => (/^\d/.test(word) ? Number(word) : NUMBER_WORDS.indexOf(word) + 1 || 1);
+
 // Windows (inclusive ISO ranges) that relative wording in the email allows, counted from today.
 function relativeWindows(text, today) {
   const s = String(text).toLowerCase();
@@ -1162,9 +1168,9 @@ function relativeWindows(text, today) {
   if (/\b(today|tonight|immediately|asap|right away)\b/.test(s)) out.push([today, today]);
   if (/\btomorrow\b/.test(s)) out.push([day(1), day(1)]);
   const anchor = /\byesterday\b/.test(s) ? day(-1) : today;
-  for (const m of s.matchAll(/\bwithin (\d{1,3}) (business |calendar )?(days?|weeks?|months?)\b/g)) {
-    const n = Number(m[1]);
-    const end = m[3].startsWith("month") ? addMonths(today, n) : day(m[3].startsWith("week") ? n * 7 : m[2] === "business " ? Math.ceil((n * 7) / 5) + 2 : n);
+  for (const [, count, kind, unit] of s.matchAll(WITHIN)) {
+    const n = countOf(count);
+    const end = unit === "month" ? addMonths(today, n) : day(unit === "week" ? n * 7 : kind === "business " ? Math.ceil((n * 7) / 5) + 2 : n);
     out.push([anchor, end]);
   }
   if (/\bthis week\b/.test(s)) out.push([today, day(toSunday)]);
@@ -1264,9 +1270,9 @@ async function crossCheckDates(items, text, today) {
     }
   }
 
-  // An email with no date and no "today/immediately" has no deadline; a dated item would be the model's invention.
-  const relative = /\b(today|tonight|tomorrow|yesterday|immediately|asap|right away|this (?:week|month)|next (?:week|month|mon|tue|wed|thu|fri|sat|sun)\w*|within \d+ (?:business )?days?)\b/i;
-  if (!textDates.length && !relative.test(text) && kept.length) {
+  // An email with no date and no relative wording has no deadline; a dated item would be the model's invention.
+  // "Yesterday" allows no date by itself, but it does place the email in time.
+  if (!textDates.length && !windows.length && !/\byesterday\b/i.test(text) && kept.length) {
     for (let i = 0; i < kept.length; i++) noteAi("agent", "corrected");
     return { items: [], rejected: rejected + kept.length };
   }

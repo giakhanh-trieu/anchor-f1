@@ -232,3 +232,15 @@ section is drawn from the real Qoder sidebar, a real spec file and the real test
 - **Docs:** test counts, the effort table, the architecture risks list and a scope comparison with the hackathon build (above) brought up to date.
 
 Tests: 235, all passing (`npm test`).
+
+### Date and text fixes (Dec 29)
+
+- **Relative deadlines without a written date.** "Within 2 weeks", "within 3 months", "within 10 calendar days" and
+  number words up to twelve ("within two weeks", "within a month") now keep their deadline. Before, the last date check
+  knew only "within N days" and "within N business days", so it dropped every other form. Both date checks now read one
+  definition.
+- **Month ends.** "Within 1 month" from January 31 stops at the last day of February.
+- **Non-English text.** A character split across two chunks of the model's output arrives whole.
+- **I-94.** Both travel checks accept the same spellings of "D/S".
+
+Tests: 242, all passing (`npm test`).

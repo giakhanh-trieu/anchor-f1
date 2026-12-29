@@ -154,12 +154,12 @@ the wrong tool.
   (model said …)" in the item. The same pass removes dollar figures the email never states and replaces CPT
   advice with the OPT item when the job starts after graduation.
 - **Why:** a fabricated citation or an off-by-one legal date is catastrophic and unauditable; code is
-  testable (238 tests), reproducible offline, and identical on the static link, so the demo cannot
+  testable (242 tests), reproducible offline, and identical on the static link, so the demo cannot
   give a different answer because the venue Wi-Fi died.
 
 ## 6. Testing
 
-`npm test` runs `node --test tests/*.test.mjs`: 13 files, 238 tests, all passing, exit code 0.
+`npm test` runs `node --test tests/*.test.mjs`: 13 files, 242 tests, all passing, exit code 0.
 
 | File | Tests | Covers |
 | ---- | ----- | ------ |
@@ -188,7 +188,7 @@ A Qoder CLI review on Dec 4 listed ten demo risks. This is where each one stands
 | 3 | A live failure silently switched to the offline extractor | Fixed. The last trace step says why ("Live agent timed out, used offline extractor") |
 | 4 | Up to about 90 s of waiting if `qodercli` hangs | Still bounded, not shorter: the server stops the CLI at 85 s and the browser gives the whole run 95 s, keeping 5 s for the offline answer |
 | 5 | Live dates came from the model without a rule-engine check | Fixed. `crossCheckDates()` checks every live date (section 5) |
-| 6 | `npm test` exited 1 | Fixed. `npm test` exits 0 with 238 passing tests |
+| 6 | `npm test` exited 1 | Fixed. `npm test` exits 0 with 242 passing tests |
 | 7 | `qodercli` floats at `^1.1.106` and the CLI output parser is heuristic | Open. The parser is covered by the server tests against a fake Qoder CLI |
 | 8 | On the static link the watcher returned `[]` | Fixed. The static site serves the saved Federal Register snapshot (section 3) |
 | 9 | The server bound every interface | Fixed. `server.listen(PORT, "127.0.0.1")`, and POST requests must come from the app itself (Origin and Host checks) |

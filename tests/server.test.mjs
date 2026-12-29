@@ -236,6 +236,62 @@ test("server: 'within 1 month' from a month end stops at the last day of the nex
   assert.deepEqual(r.items.map((i) => i.date), ["2027-02-28"], "March 2 is more than one month after January 31");
 });
 
+// Each text holds no written date, so the relative wording alone has to carry the deadline. The model returns two
+// items: one on the last day the wording allows and one a day later, which must be dropped.
+const keptFor = async (text, last, extra = {}) => {
+  const item = { category: "academic", severity: "high", ...extra };
+  const late = new Date(Date.parse(`${last}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  reply({ items: [{ ...item, title: "Return the housing form", date: last }, { ...item, title: "Return the parking form", date: late }], trace: [] });
+  const r = await (await post("/api/agent", { text, today: "2026-12-08", fresh: true })).json();
+  assert.equal(r.engine, "qoder");
+  return r.items.map((i) => i.date);
+};
+
+test("server: 'within N days, weeks or months' carries a deadline when the email has no written date", async () => {
+  const form = (span) => `Please return the signed housing form within ${span}.`;
+  const cases = [
+    [form("10 days"), "2026-12-18"],
+    [form("10 calendar days"), "2026-12-18"],
+    [form("5 business days"), "2026-12-17"], // seven days plus the two the window leaves for a holiday
+    [form("five business days"), "2026-12-17"],
+    [form("2 weeks"), "2026-12-22"],
+    [form("two weeks"), "2026-12-22"],
+    [form("Two Weeks"), "2026-12-22"],
+    [form("a week"), "2026-12-15"],
+    [form("twelve weeks"), "2027-03-02"],
+    [form("1 month"), "2027-01-08"],
+    [form("a month"), "2027-01-08"],
+    [form("one month"), "2027-01-08"],
+    [form("3 months"), "2027-03-08"],
+    ["Your DSO entered your OPT recommendation in SEVIS. File your I-765 within 4 weeks.", "2027-01-05"],
+  ];
+  const wrong = [];
+  for (const [text, last] of cases) {
+    const dates = await keptFor(text, last);
+    if (dates.join() !== last) wrong.push([text, `want ${last}`, `got ${dates.join() || "nothing"}`]);
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test("server: 'within 4 weeks' keeps an item the model ties to a rule", async () => {
+  reply({ items: [{ title: "File Form I-765", date: "2027-01-05", category: "employment", severity: "critical", ruleId: "opt-30day-dso" }], trace: [] });
+  const text = "Your DSO entered your OPT recommendation in SEVIS. File your I-765 within 4 weeks.";
+  const r = await (await post("/api/agent", { text, today: "2026-12-08", fresh: true })).json();
+  assert.deepEqual(r.items.map((i) => [i.ruleId, i.date]), [["opt-30day-dso", "2027-01-05"]]);
+});
+
+test("server: 'within 0 days' means today and 'within 1 day' means tomorrow at the latest", async () => {
+  assert.deepEqual(await keptFor("Please return the signed housing form within 0 days.", "2026-12-08"), ["2026-12-08"]);
+  assert.deepEqual(await keptFor("Please return the signed housing form within 1 day.", "2026-12-09"), ["2026-12-09"]);
+});
+
+test("server: 'within' without a length of time creates no deadline", async () => {
+  // dated today and tomorrow, so any window at all would let one through
+  for (const place of ["within the university", "within a department", "within two offices", "within weeks"]) {
+    assert.deepEqual(await keptFor(`Please return the signed housing form to any office ${place}.`, "2026-12-08"), [], place);
+  }
+});
+
 test("server: a character split across two output chunks survives, at every byte offset", async () => {
   const title = "Nộp đơn đúng hạn 提交申请";
   reply({ items: [{ title, date: "2026-12-19", category: "academic", severity: "high" }], trace: [] });
