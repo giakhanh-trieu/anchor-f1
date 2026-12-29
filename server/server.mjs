@@ -8,7 +8,7 @@ import { answerOffline, sanitizeAskResult, offTopicAnswer, NO_MATCH_ANSWER } fro
 import { createHash } from "node:crypto";
 import { TASKS, TASK_NAMES, AI_SETTING, AI_SETTINGS, datesIn, datesOk, dollarsIn, dollarsOk } from "../web/engine/ai-tasks.js";
 import { PERSONA } from "../web/data/persona.js";
-import { deriveDeadlines } from "../web/engine/rules-engine.js";
+import { addMonths, deriveDeadlines } from "../web/engine/rules-engine.js";
 import { SIX_MONTH_EXEMPT } from "../web/data/rules.js";
 
 // The agent prompt describes the demo student from the same data the app shows, so the two can never disagree.
@@ -89,15 +89,18 @@ function runCli(args, timeoutMs) {
     let err = "";
     let size = 0;
     const CAP = 8 * 1024 * 1024;
+    // A stream decoder holds back half a character until its next chunk arrives, so non-English text stays whole.
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
     child.stdout.on("data", (chunk) => {
       if (size >= CAP) return;
       size += chunk.length;
-      out += chunk.toString("utf8");
+      out += chunk;
     });
     child.stderr.on("data", (chunk) => {
       if (size >= CAP) return;
       size += chunk.length;
-      err += chunk.toString("utf8");
+      err += chunk;
     });
 
     timer = setTimeout(() => {
@@ -808,17 +811,12 @@ function parseAskBody(body) {
 }
 
 const addDaysIso = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
-const addMonthsIso = (iso, n) => {
-  const d = new Date(`${iso}T00:00:00Z`);
-  d.setUTCMonth(d.getUTCMonth() + n);
-  return d.toISOString().slice(0, 10);
-};
 
 function askFactsOk(answer, rules, { today, profile, items }) {
   const ruleText = rules.map((r) => `${r.title} ${r.summary} ${r.quote || ""}`).join(" ");
   const own = [...items.map((i) => i.date), ...Object.values(profile || {}).filter((v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v)))];
   // The rule offsets in the library (travel signature 12 months, OPT window -90/+60 days, address 10 days, grace 60 days).
-  const computed = own.flatMap((d) => [addMonthsIso(d, 12), addDaysIso(d, -90), addDaysIso(d, 60), addDaysIso(d, 10), addDaysIso(d, 30)]);
+  const computed = own.flatMap((d) => [addMonths(d, 12), addDaysIso(d, -90), addDaysIso(d, 60), addDaysIso(d, 10), addDaysIso(d, 30)]);
   const dates = [today, ...own, ...computed, ...datesIn(ruleText)];
   const amounts = [...items.map((i) => i.amount), ...dollarsIn(ruleText)];
   return datesOk(answer, dates) && dollarsOk(answer, amounts);
@@ -1166,7 +1164,7 @@ function relativeWindows(text, today) {
   const anchor = /\byesterday\b/.test(s) ? day(-1) : today;
   for (const m of s.matchAll(/\bwithin (\d{1,3}) (business |calendar )?(days?|weeks?|months?)\b/g)) {
     const n = Number(m[1]);
-    const end = m[3].startsWith("month") ? addMonthsIso(today, n) : day(m[3].startsWith("week") ? n * 7 : m[2] === "business " ? Math.ceil((n * 7) / 5) + 2 : n);
+    const end = m[3].startsWith("month") ? addMonths(today, n) : day(m[3].startsWith("week") ? n * 7 : m[2] === "business " ? Math.ceil((n * 7) / 5) + 2 : n);
     out.push([anchor, end]);
   }
   if (/\bthis week\b/.test(s)) out.push([today, day(toSunday)]);
@@ -1174,7 +1172,7 @@ function relativeWindows(text, today) {
   const [y, mo] = today.split("-").map(Number);
   const monthEnd = (yy, mm) => new Date(Date.UTC(yy, mm, 0)).toISOString().slice(0, 10);
   if (/\bthis month\b/.test(s)) out.push([today, monthEnd(y, mo)]);
-  if (/\bnext month\b/.test(s)) out.push([addMonthsIso(`${y}-${String(mo).padStart(2, "0")}-01`, 1), monthEnd(y, mo + 1)]);
+  if (/\bnext month\b/.test(s)) out.push([addMonths(`${y}-${String(mo).padStart(2, "0")}-01`, 1), monthEnd(y, mo + 1)]);
   return out;
 }
 

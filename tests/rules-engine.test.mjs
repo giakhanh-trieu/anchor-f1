@@ -75,7 +75,21 @@ test("on-campus hours above 20 create a critical item", () => {
 });
 
 test("addMonths clamps to the last day of the target month", () => {
-  assert.equal(addMonths("2027-01-31", 1), "2027-02-28");
+  const cases = [
+    ["2027-01-31", 1, "2027-02-28"],
+    ["2028-01-31", 1, "2028-02-29"], // leap year
+    ["2100-01-31", 1, "2100-02-28"], // century years are not leap years
+    ["2028-02-29", 12, "2029-02-28"],
+    ["2028-02-29", 48, "2032-02-29"],
+    ["2027-03-31", 1, "2027-04-30"],
+    ["2026-12-31", 1, "2027-01-31"], // December to January
+    ["2026-12-31", 2, "2027-02-28"],
+    ["2026-12-15", 1, "2027-01-15"],
+    ["2027-02-28", 1, "2027-03-28"],
+    ["2027-03-31", -1, "2027-02-28"],
+    ["2027-01-31", -1, "2026-12-31"],
+  ];
+  for (const [from, months, want] of cases) assert.equal(addMonths(from, months), want, `${from} plus ${months}`);
 });
 
 test("statusShield scores 0-100 and drops when an overdue critical item is added", () => {

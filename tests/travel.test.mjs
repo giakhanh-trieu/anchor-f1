@@ -233,3 +233,13 @@ test("automatic revalidation needs an unexpired I-94 and excludes state-sponsor 
   oldI94.i94.admitUntil = "2026-12-01";
   assert.equal(check(oldI94).status, "fail", "AVR needs an unexpired I-94");
 });
+
+test("every way of writing D/S counts as an unexpired I-94, in the revalidation and the I-94 check alike", () => {
+  const trip = { destination: "Mexico", depart: "2026-12-19", return: "2026-12-29" };
+  const read = (admitUntil) => {
+    const r = run(docs({ ...VALID_SIG, i94: { admitUntil } }), trip);
+    return [byId(r, "visa").status, byId(r, "i94").status];
+  };
+  for (const value of ["D/S", "d/s", "DS", "ds", "D / S", " D/S "]) assert.deepEqual(read(value), ["pass", "pass"], value);
+  for (const value of ["D", "DSO", "F-1", "2026-12-01"]) assert.deepEqual(read(value), ["fail", "warn"], value);
+});

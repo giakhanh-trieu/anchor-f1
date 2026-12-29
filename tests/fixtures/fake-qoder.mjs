@@ -17,4 +17,12 @@ const sleepFile = path.join(dir, "sleep");
 if (existsSync(sleepFile)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(readFileSync(sleepFile, "utf8")));
 const exitFile = path.join(dir, "exit");
 if (existsSync(exitFile)) process.exit(Number(readFileSync(exitFile, "utf8")) || 1);
-process.stdout.write(readFileSync(path.join(dir, "reply"), "utf8"));
+const answer = readFileSync(path.join(dir, "reply"));
+// A "split" file holds a byte offset: the reply then arrives in two chunks, cut there.
+const splitFile = path.join(dir, "split");
+if (existsSync(splitFile)) {
+  const at = Number(readFileSync(splitFile, "utf8"));
+  process.stdout.write(answer.subarray(0, at));
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40);
+  process.stdout.write(answer.subarray(at));
+} else process.stdout.write(answer);

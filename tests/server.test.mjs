@@ -227,6 +227,34 @@ test("server: an email with a relative date ('within 30 days') keeps the model's
   assert.equal(r.items.length, 1);
 });
 
+test("server: 'within 1 month' from a month end stops at the last day of the next month", async () => {
+  const item = { category: "academic", severity: "high" };
+  reply({ items: [{ ...item, title: "Return the housing form", date: "2027-02-28" }, { ...item, title: "Return the parking form", date: "2027-03-02" }], trace: [] });
+  const text = "Your lease packet is dated January 31, 2027. Return both signed forms to the housing office within 1 month.";
+  const r = await (await post("/api/agent", { text, today: "2027-01-31" })).json();
+  assert.equal(r.engine, "qoder");
+  assert.deepEqual(r.items.map((i) => i.date), ["2027-02-28"], "March 2 is more than one month after January 31");
+});
+
+test("server: a character split across two output chunks survives, at every byte offset", async () => {
+  const title = "Nộp đơn đúng hạn 提交申请";
+  reply({ items: [{ title, date: "2026-12-19", category: "academic", severity: "high" }], trace: [] });
+  const bytes = readFileSync(path.join(DIR, "reply"));
+  const start = bytes.indexOf(title);
+  assert.ok(start > 0, "the title is in the reply as raw UTF-8");
+  const broken = [];
+  try {
+    for (let at = start; at <= start + Buffer.byteLength(title); at++) {
+      writeFileSync(path.join(DIR, "split"), String(at));
+      const r = await (await post("/api/agent", { text: "Submit the form by December 19, 2026.", today: "2026-12-08", fresh: true })).json();
+      if (r.engine !== "qoder" || r.items[0]?.title !== title) broken.push([at - start, r.engine, r.items[0]?.title]);
+    }
+  } finally {
+    rmSync(path.join(DIR, "split"), { force: true });
+  }
+  assert.deepEqual(broken, []);
+});
+
 const agentCorrected = async () => (await (await fetch(`${BASE}/api/ai/stats`)).json()).tasks.find((t) => t.task === "agent").corrected;
 
 test("server: an injected email can't set a rule deadline: the engine re-dates it and drops the invented one", async () => {

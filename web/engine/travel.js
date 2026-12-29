@@ -14,6 +14,8 @@ const AVR = new Set(AVR_DESTINATIONS.map(norm));
 // Automatic revalidation is not available to nationals of designated state sponsors of terrorism (22 CFR 41.112(d)).
 const AVR_EXCLUDED = new Set(["cuba", "iran", "north korea", "syria"]);
 export { canon as canonCountry };
+// The I-94 "admit until" value for F-1 students: duration of status, written D/S, DS or D / S.
+const DURATION_OF_STATUS = /^d\s*\/?\s*s$/i;
 
 export function longDate(iso) {
   const d = parseDate(iso);
@@ -161,7 +163,7 @@ export function travelCheck({ documents, trip, today, programEnd } = {}) {
   /* Visa stamp, or automatic visa revalidation */
   const visa = docs.visa || {};
   const i94Until = docs.i94?.admitUntil;
-  const i94Valid = !i94Until || /^d\/s$/i.test(String(i94Until).trim()) || (isISO(i94Until) && i94Until >= ret);
+  const i94Valid = !i94Until || DURATION_OF_STATUS.test(String(i94Until).trim()) || (isISO(i94Until) && i94Until >= ret);
   const avrDest = AVR.has(canon(dest)) && i94Valid && !AVR_EXCLUDED.has(canon(country));
   const shortTrip = tripDays < 30;
   if (!isISO(visa.expires)) {
@@ -283,7 +285,7 @@ export function travelCheck({ documents, trip, today, programEnd } = {}) {
   /* I-94 */
   const admit = String(docs.i94?.admitUntil || "").trim();
   const usesAvr = checks.some((c) => c.id === "visa" && c.ruleId === "avr");
-  if (/^d\s*\/?\s*s$/i.test(admit)) {
+  if (DURATION_OF_STATUS.test(admit)) {
     checks.push(
       makeCheck(
         "i94",
