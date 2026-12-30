@@ -2,6 +2,7 @@
 import { RULES, RULE_BY_ID } from "../data/rules.js";
 import { addDays, addMonths, parseDate, fmt, todayISO, daysBetween, riskOf } from "./rules-engine.js";
 import { PERSONA } from "../data/persona.js";
+import { checkNote, relativeDeadlines } from "./relative-dates.js";
 
 const isoOrNull = (v) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
 
@@ -946,9 +947,43 @@ function relativeItems(relatives, mentions, anchors, ctx, today) {
   return { items, usedTrips };
 }
 
+// "Return the form within 10 days", counted from today. The whole text decides which times are the reader's (a wrapped
+// line loses its subject), and each sentence gives its own card. `unplaced` holds the wording of deadlines counted from
+// a date the email doesn't give: they get no card, because a date is never guessed, but the trace names them.
+function fromTodayItems(input, sentences, relatives, ctx, today) {
+  const whole = relativeDeadlines(input, today);
+  const key = (found) => `${found.core} ${found.due || ""}`;
+  const counted = new Map(whole.windows.map((found) => [key(found), found.sure]));
+  const open = new Set(whole.elsewhere.map(key));
+  const items = [];
+  const unplaced = [];
+  for (const sentence of sentences.map((line) => line.replace(/\s+/g, " "))) {
+    if (TASK_CUE.test(sentence) && relatives.some((relative) => relative.sentence.replace(/\s+/g, " ") === sentence)) continue;
+    const { windows, elsewhere } = relativeDeadlines(sentence, today);
+    unplaced.push(...elsewhere.filter((found) => open.has(key(found))).map((found) => found.wording));
+    const category = classifySentence(sentence);
+    // The 10-day address rule counts from the move, never from today.
+    const matched = matchRule(sentence, category);
+    const rule = matched?.id === "sevis-address" ? null : matched;
+    const dated = findDates(sentence).length > 0;
+    for (const found of windows) {
+      const sure = counted.get(key(found)) && !/\baddress\b/i.test(sentence);
+      if (!found.limit || !counted.has(key(found)) || (dated && !sure)) continue;
+      const mention = { sentence, category, rule, amount: extractSentenceAmount(sentence), role: null, date: found.due };
+      const item = buildItem({ ...mention, action: actionTitle(sentence, found), described: describedTitle(sentence, found) }, ctx);
+      delete item.stated;
+      if (GENERIC_TITLES.has(item.title)) item.title = `Due ${found.wording}`;
+      item.why = `${item.why} ${sure ? `Counted "${found.wording}" from today, ${today}.` : checkNote(found.wording)}`;
+      items.push(item);
+    }
+  }
+  return { items, unplaced: [...new Set(unplaced)] };
+}
+
 // programEnd lets the extractor tell CPT from OPT and anchors "N days after your program end date"; plannedTrip
-// anchors "N weeks before you leave". Both default to the demo student's profile.
-export function extractOffline(text, { today, programEnd, plannedTrip } = {}) {
+// anchors "N weeks before you leave". Both default to the demo student's profile. The server passes fromToday: false,
+// because it checks the model's own dates for "within 10 days".
+export function extractOffline(text, { today, programEnd, plannedTrip, fromToday = true } = {}) {
   const input = String(text || "");
   const day = today || todayISO();
   const sentences = splitSentences(input);
@@ -1020,8 +1055,9 @@ export function extractOffline(text, { today, programEnd, plannedTrip } = {}) {
     derived.items = derived.items.filter((item) => item.title !== LATE_SIGNATURE_TITLE);
     derived.count = derived.items.length;
   }
-  derived.count += relative.items.length;
-  const items = [...derived.items, ...relative.items];
+  const soon = fromToday ? fromTodayItems(input, sentences, relatives, ctx, day) : { items: [], unplaced: [] };
+  derived.count += relative.items.length + soon.items.length;
+  const items = [...derived.items, ...relative.items, ...soon.items];
   const offers = new Set();
   const hasSignatureAndTrip =
     mentions.some((mention) => mention.role === "signature") &&
@@ -1072,6 +1108,11 @@ export function extractOffline(text, { today, programEnd, plannedTrip } = {}) {
   const grounded = mentions.filter((mention) => mention.rule).length;
   const critical = unique.filter((item) => riskOf(item, day) === "critical").length;
   const plan = planTrace(unique);
+
+  if (soon.unplaced.length) {
+    const named = soon.unplaced.slice(0, 3).map((wording) => `"${wording}"`).join(", ");
+    plan.write += ` Check the email for ${soon.unplaced.length === 1 ? "a deadline" : "deadlines"} it counts from a date it doesn't give: ${named}.`;
+  }
 
   const trace = [
     `Found ${mentions.length} dates in ${sentenceCount} sentences.`,
