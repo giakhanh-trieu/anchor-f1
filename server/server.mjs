@@ -1109,7 +1109,8 @@ async function handleAsk(req, res) {
 
 // The model reads the text; deterministic code owns the legal date math. Every item the model returns ends up with a
 // date the code vouches for: the rule engine's reading of this email, the rule engine's date for the student's profile,
-// or a date the email itself states (directly or as "within 30 days"). Anything else is dropped and counted.
+// or a date the email itself states (directly or as "within 30 days"). A date the email counts from an event the code
+// can't place stays with a note to check it. Anything else is dropped and counted.
 function localISODate() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -1152,26 +1153,85 @@ function redate(item, date) {
   item.why = `${item.why || ""} Rule engine set the date to ${date} (model said ${modelDate}).`.trim();
 }
 
-// "within 10 days", "within 5 business days", "within two weeks", "within a month". The only definition of a relative
-// length of time: the date check and the no-deadline check below both read it through relativeWindows.
-const NUMBER_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
-const WITHIN = new RegExp(`\\bwithin (\\d{1,3}|a|${NUMBER_WORDS.join("|")}) (business |calendar )?(day|week|month)s?\\b`, "g");
-const countOf = (word) => (/^\d/.test(word) ? Number(word) : NUMBER_WORDS.indexOf(word) + 1 || 1);
+// "within 10 days", "within the next two weeks", "no later than ten (10) days from now", "in 1-2 weeks", "30 days after
+// your arrival". The only definition of a relative length of time: the date check and the no-deadline check below both
+// read it through relativeWindows.
+const ONES = [
+  "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen",
+  "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
+];
+const TENS = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+const COUNT = `(?:\\d{1,3}|(?:${TENS.join("|")})(?:[- ](?:${ONES.slice(0, 9).join("|")})\\b)?|${[...ONES].reverse().join("|")}|(?:an? )?couple(?: of)?|an?)`;
+const SPAN = new RegExp(
+  "\\b(?:(within|in|(?:no|not) (?:later|more) than) )?(?:(?:the )?(next|following|coming) )?" +
+    `(?:(${COUNT})(?: ?\\(${COUNT}\\))?(?: ?(?:[-\u2010-\u2014]|to|or) ?(${COUNT}))? )?` +
+    "(business |working |calendar )?(hour|day|week|wk|month|year)s?\\b",
+  "gi",
+);
+function countOf(words) {
+  const word = words.toLowerCase();
+  if (/^\d/.test(word)) return Number(word);
+  if (word.includes("couple")) return 2;
+  const [tens, ones = ""] = word.split(/[- ]/);
+  if (TENS.includes(tens)) return (TENS.indexOf(tens) + 2) * 10 + ONES.indexOf(ones) + 1;
+  return ONES.indexOf(word) + 1 || 1; // "a", "an"
+}
+function addSpan(today, n, unit, business) {
+  if (unit === "month" || unit === "year") return addMonths(today, unit === "year" ? n * 12 : n);
+  if (unit === "week") return addDaysIso(today, n * 7);
+  const days = unit === "hour" ? Math.ceil(n / (business ? 8 : 24)) : n;
+  return addDaysIso(today, business ? Math.ceil((days * 7) / 5) + 2 : days);
+}
+// What a length of time counts from: today ("from now", "of receiving this email") or some other date ("of your
+// arrival", "of the date of this letter, December 1").
+const COUNTED_FROM = /^ (of|from|after|following|before|prior to|ahead of)\b/i;
+const FROM_TODAY =
+  /^ (?:of|from|after|following) (?:today|now|(?:(?:the )?(?:date|day|receipt) (?:of )?|(?:you (?:receive|get|read)|receiving|getting|reading) )*(?:this|our) (?:e-?mail|message|letter|notice|notification)|(?:the )?(?:date of )?(?:receipt|notification))\b/i;
+const NEXT_DATE = /^[ ,(]*(?:(?:dated|on|of) )?(?=\d|[a-z]{3,9}\.? \d)[^.;)]{0,20}/i;
 
-// Windows (inclusive ISO ranges) that relative wording in the email allows, counted from today.
+// "We usually reply within 3 days" and "The refund posts within 2 weeks. No action is needed." ask nothing of the
+// student. Any sign of a request keeps the window: a lost deadline costs more than an extra one.
+const REQUEST = /\b(?:please|must|should|need|have to|has to|due|deadline|required?|if|when|only|so)\b/i;
+const OUR_REPLY = /\b(?:we|our (?:office|team|staff))(?: (?:will|can|usually|typically|normally|generally|always|try to|aim to))* (?:reply|respond|answer|get back|write back)\b/i;
+function asksNothing(flat, index) {
+  const start = Math.max(...[". ", "! ", "? "].map((stop) => flat.lastIndexOf(stop, index) + 1));
+  const [sentence, next = ""] = flat.slice(start, start + 1000).trim().split(/(?<=[.!?]) /);
+  if (REQUEST.test(sentence)) return false;
+  return OUR_REPLY.test(sentence) || (/^(?:the|this|your|an?) /i.test(sentence) && /^no (?:further )?action is (?:needed|required)[.!]?$/i.test(next));
+}
+
+// What the relative wording in the email allows. `windows` are inclusive ISO ranges [from, to, longer end of "1-2
+// weeks"] counted from today; `elsewhere` holds the phrases that count from another date, which gives no range.
 function relativeWindows(text, today) {
-  const s = String(text).toLowerCase();
+  const flat = String(text).replace(/\s+/g, " ");
+  const s = flat.toLowerCase();
   const out = [];
+  const elsewhere = [];
   const day = (n) => addDaysIso(today, n);
   const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
   const toSunday = (7 - weekday) % 7;
   if (/\b(today|tonight|immediately|asap|right away)\b/.test(s)) out.push([today, today]);
   if (/\btomorrow\b/.test(s)) out.push([day(1), day(1)]);
   const anchor = /\byesterday\b/.test(s) ? day(-1) : today;
-  for (const [, count, kind, unit] of s.matchAll(WITHIN)) {
-    const n = countOf(count);
-    const end = unit === "month" ? addMonths(today, n) : day(unit === "week" ? n * 7 : kind === "business " ? Math.ceil((n * 7) / 5) + 2 : n);
-    out.push([anchor, end]);
+  for (const match of flat.matchAll(SPAN)) {
+    const [phrase, opener, next, count, longer, kind, unitWord] = match;
+    if (!count && !(opener && next)) continue; // "within weeks", "the day after"
+    const rest = flat.slice(match.index + phrase.length);
+    const from = COUNTED_FROM.exec(rest);
+    if (!opener && (!from || from[1].toLowerCase() === "of")) continue; // "2 weeks of vacation"
+    if (asksNothing(flat, match.index)) continue;
+    if (from) {
+      const now = FROM_TODAY.exec(rest);
+      const written = datesIn((NEXT_DATE.exec(rest.slice((now || from)[0].length)) || [""])[0]);
+      if (written.length ? !datesOk(today, written) : !now) {
+        elsewhere.push(phrase + (now ? now[0] : /^(?:[^.,;:!?()]|\.(?=\S)){0,60}(?!\w)/.exec(rest)[0]).trimEnd());
+        continue;
+      }
+    }
+    const unit = unitWord.toLowerCase().replace("wk", "week");
+    const business = /^(?:business|working)/i.test(kind || "");
+    const ends = [count || "a", longer || count || "a"].map((n) => addSpan(today, countOf(n), unit, business));
+    out.push([anchor, ...ends.sort()]);
   }
   if (/\bthis week\b/.test(s)) out.push([today, day(toSunday)]);
   if (/\bnext (week|mon|tue|wed|thu|fri|sat|sun)\w*/.test(s)) out.push([day(toSunday + 1), day(toSunday + 7)]);
@@ -1179,7 +1239,7 @@ function relativeWindows(text, today) {
   const monthEnd = (yy, mm) => new Date(Date.UTC(yy, mm, 0)).toISOString().slice(0, 10);
   if (/\bthis month\b/.test(s)) out.push([today, monthEnd(y, mo)]);
   if (/\bnext month\b/.test(s)) out.push([addMonths(`${y}-${String(mo).padStart(2, "0")}-01`, 1), monthEnd(y, mo + 1)]);
-  return out;
+  return { windows: out, elsewhere };
 }
 
 async function crossCheckDates(items, text, today) {
@@ -1252,17 +1312,31 @@ async function crossCheckDates(items, text, today) {
     return true;
   };
   // 3. Anything else must carry a date the email states, or one its relative wording ("within 30 days") allows.
-  const windows = relativeWindows(text, today);
+  const { windows, elsewhere } = relativeWindows(text, today);
   const offlineDates = new Set(found.map((o) => o.date));
   const fromText = (item) => {
     if (EVENT_RULES.has(item.ruleId)) return false;
-    return datesOk(item.date, textDates) || offlineDates.has(item.date) || windows.some(([a, b]) => item.date >= a && item.date <= b);
+    if (datesOk(item.date, textDates) || offlineDates.has(item.date) || windows.some(([a, b]) => item.date >= a && item.date <= b)) return true;
+    // "Within 1-2 weeks" is due at its shorter end; an item the model put at the longer one moves there.
+    const range = windows.find(([, b, longer]) => item.date > b && item.date <= longer);
+    if (range) redate(item, range[1]);
+    return Boolean(range);
+  };
+  // 4. A deadline counted from a date the code can't place ("within 10 days of your arrival") can't be checked. Losing
+  // it is worse than showing it unchecked, so it stays with the email's wording, unless the model quotes a sentence
+  // that has no such wording.
+  const fromElsewhere = (item) => {
+    if (EVENT_RULES.has(item.ruleId) || !elsewhere.length || item.date < today) return false;
+    const [quoted] = item.evidence ? relativeWindows(item.evidence, today).elsewhere : elsewhere;
+    if (!quoted) return false;
+    item.why = `${item.why || ""} Check this date: the email counts it as "${quoted}".`.trim();
+    return true;
   };
 
   const kept = [];
   let rejected = 0;
   for (const item of items) {
-    if (fromEmail(item) || fromProfile(item) || fromText(item)) kept.push(item);
+    if (fromEmail(item) || fromProfile(item) || fromText(item) || fromElsewhere(item)) kept.push(item);
     else {
       rejected += 1;
       noteAi("agent", "corrected");
@@ -1272,7 +1346,7 @@ async function crossCheckDates(items, text, today) {
 
   // An email with no date and no relative wording has no deadline; a dated item would be the model's invention.
   // "Yesterday" allows no date by itself, but it does place the email in time.
-  if (!textDates.length && !windows.length && !/\byesterday\b/i.test(text) && kept.length) {
+  if (!textDates.length && !windows.length && !elsewhere.length && !/\byesterday\b/i.test(text) && kept.length) {
     for (let i = 0; i < kept.length; i++) noteAi("agent", "corrected");
     return { items: [], rejected: rejected + kept.length };
   }

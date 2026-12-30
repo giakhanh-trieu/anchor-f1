@@ -287,9 +287,146 @@ test("server: 'within 0 days' means today and 'within 1 day' means tomorrow at t
 
 test("server: 'within' without a length of time creates no deadline", async () => {
   // dated today and tomorrow, so any window at all would let one through
-  for (const place of ["within the university", "within a department", "within two offices", "within weeks"]) {
+  for (const place of ["within the university", "within a department", "within two offices", "within weeks", "within 2 weekend offices", "in 3 buildings", "open for 2 weeks", "after 2 weeks of vacation"]) {
     assert.deepEqual(await keptFor(`Please return the signed housing form to any office ${place}.`, "2026-12-08"), [], place);
   }
+});
+
+// The model's items for one email that has no other deadline in it, read on December 29, 2026.
+const agentOn29 = async (text, ...dates) => {
+  const item = { category: "academic", severity: "high" };
+  const items = dates.map((d, i) => ({ ...item, title: `Return form ${i + 1}`, ...(typeof d === "string" ? { date: d } : d) }));
+  reply({ items, trace: [] });
+  const r = await (await post("/api/agent", { text, today: "2026-12-29", fresh: true })).json();
+  assert.equal(r.engine, "qoder", text);
+  return r.items;
+};
+
+test("server: every common way to write a relative deadline keeps the model's item", async () => {
+  // [wording, its due date, the first date that is too late]
+  const forms = [
+    ["within\n2 weeks", "2027-01-12", "2027-01-13"],
+    ["within  2  weeks", "2027-01-12", "2027-01-13"],
+    ["within 2\u00a0weeks", "2027-01-12", "2027-01-13"],
+    ["within 2 weeks", "2027-01-12", "2027-01-13"],
+    ["within two weeks", "2027-01-12", "2027-01-13"],
+    ["within 2 wks", "2027-01-12", "2027-01-13"],
+    ["within 1 month", "2027-01-29", "2027-01-30"],
+    ["within 10 calendar days", "2027-01-08", "2027-01-09"],
+    ["within a week", "2027-01-05", "2027-01-06"],
+    ["within the next 2 weeks", "2027-01-12", "2027-01-13"],
+    ["within the next two weeks", "2027-01-12", "2027-01-13"],
+    ["within the next 30 days", "2027-01-28", "2027-01-29"],
+    ["in the next 10 days", "2027-01-08", "2027-01-09"],
+    ["within the next week", "2027-01-05", "2027-01-11"], // "next week" ends on Sunday the 10th
+    ["within ten (10) days", "2027-01-08", "2027-01-09"],
+    ["within two (2) weeks", "2027-01-12", "2027-01-13"],
+    ["within 5 (five) business days", "2027-01-05", "2027-01-08"], // two days are left for a holiday
+    ["within 10 working days", "2027-01-12", "2027-01-15"],
+    ["within 10 business days", "2027-01-12", "2027-01-15"],
+    ["within an hour", "2026-12-29", "2026-12-31"],
+    ["within 24 hours", "2026-12-30", "2026-12-31"],
+    ["within 48 hours", "2026-12-31", "2027-01-01"],
+    ["within 40 business hours", "2027-01-05", "2027-01-08"],
+    ["within 2 business weeks", "2027-01-12", "2027-01-13"],
+    ["within 24 hours of receiving this email", "2026-12-30", "2026-12-31"],
+    ["no later than 2 weeks from today", "2027-01-12", "2027-01-13"],
+    ["no more than 10 days from now", "2027-01-08", "2027-01-09"],
+    ["2 weeks from today", "2027-01-12", "2027-01-13"],
+    ["in 2 weeks", "2027-01-12", "2027-01-13"],
+    ["in two weeks", "2027-01-12", "2027-01-13"],
+    ["within a couple of weeks", "2027-01-12", "2027-01-13"],
+    ["within the next couple of weeks", "2027-01-12", "2027-01-13"],
+    ["within fourteen days", "2027-01-12", "2027-01-13"],
+    ["within twenty-one days", "2027-01-19", "2027-01-20"],
+    ["within thirty days", "2027-01-28", "2027-01-29"],
+    ["within 1 year", "2027-12-29", "2027-12-30"],
+    ["within 30 days of the date of this letter", "2027-01-28", "2027-01-29"],
+    ["within 30 days of the date of this letter (December 29, 2026)", "2027-01-28", "2027-01-29"],
+    ["within 30 days from December 29", "2027-01-28", "2027-01-29"],
+    ["within 30 days of the date you receive this letter", "2027-01-28", "2027-01-29"],
+    ["within 10 days after receipt of this notice", "2027-01-08", "2027-01-09"],
+  ];
+  const wrong = [];
+  for (const [form, due, late] of forms) {
+    const items = await agentOn29(`Please return the signed housing form ${form}.`, due, late);
+    if (items.map((i) => i.date).join() !== due) wrong.push([form, `want ${due}`, `got ${items.map((i) => i.date).join() || "nothing"}`]);
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test("server: a range such as 'within 1-2 weeks' is due at its shorter end, and a longer reading moves there", async () => {
+  // [wording, shorter end, longer end, the first date past both]
+  const forms = [
+    ["within 1-2 weeks", "2027-01-05", "2027-01-12", "2027-01-13"],
+    ["within 1\u20132 weeks", "2027-01-05", "2027-01-12", "2027-01-13"],
+    ["within one to two weeks", "2027-01-05", "2027-01-12", "2027-01-13"],
+    ["within 10-14 days", "2027-01-08", "2027-01-12", "2027-01-13"],
+    ["within 2-3 business days", "2027-01-03", "2027-01-05", "2027-01-06"],
+  ];
+  for (const [form, short, long, late] of forms) {
+    const items = await agentOn29(`Please return the signed housing form ${form}.`, short, long, late);
+    assert.deepEqual(items.map((i) => [i.title, i.date]), [["Return form 1", short], ["Return form 2", short]], form);
+    assert.match(items[1].why, new RegExp(`Rule engine set the date to ${short} \\(model said ${long}\\)`));
+  }
+});
+
+test("server: a rule item survives 'within ten (10) days'", async () => {
+  const text = "File your I-765 within ten (10) days. Your DSO entered your OPT recommendation in SEVIS.";
+  const items = await agentOn29(text, { title: "File Form I-765", date: "2027-01-08", ruleId: "opt-30day-dso" });
+  assert.deepEqual(items.map((i) => [i.ruleId, i.date]), [["opt-30day-dso", "2027-01-08"]]);
+});
+
+test("server: relative wording never creates an item the model did not return", async () => {
+  const text = "Return the form within the next 2 weeks, no later than ten (10) days from now, in 1-2 weeks, within 24 hours, or within 90 days after your program end date.";
+  assert.deepEqual(await agentOn29(text), []);
+});
+
+test("server: a deadline counted from another date is kept with a note, not counted from today", async () => {
+  const cases = [
+    ["within 90 days after your program end date, May 14, 2027", "within 90 days after your program end date"],
+    ["within 30 days of the date of this letter, December 1, 2026", "within 30 days of the date of this letter"],
+    ["within ten days of your arrival", "within ten days of your arrival"],
+    ["no later than 2 weeks before the start of classes", "no later than 2 weeks before the start of classes"],
+    ["30 days after the hearing", "30 days after the hearing"],
+    ["within 30 days after December 1, 2026", "within 30 days after December 1"],
+  ];
+  for (const [form, quoted] of cases) {
+    const items = await agentOn29(`Please return the signed housing form ${form}.`, "2027-01-20");
+    assert.deepEqual(items.map((i) => i.date), ["2027-01-20"], form);
+    assert.ok(items[0].why.endsWith(`Check this date: the email counts it as "${quoted}".`), items[0].why);
+  }
+  const text = "Your rent is due on January 5, 2027. Apply for housing within 10 days of your arrival.";
+  const about = (evidence, date = "2027-02-05") => agentOn29(text, { date, evidence });
+  assert.equal((await about("Apply for housing within 10 days of your arrival.")).length, 1);
+  assert.deepEqual(await about("Your rent is due on January 5, 2027."), [], "another sentence gives no reason to trust the date");
+  assert.deepEqual(await about("Apply for housing within 10 days of your arrival.", "2026-12-20"), [], "a past date is no deadline");
+  const moved = { title: "Report your new address", date: "2027-01-20", ruleId: "sevis-address" };
+  assert.deepEqual(await agentOn29("Apply for housing within 10 days of your arrival.", moved), [], "nothing in the email says the student moved");
+});
+
+test("server: a length of time that asks nothing of the student opens no window", async () => {
+  const none = [
+    "We usually reply to questions within 3 business days.",
+    "Thanks for writing. Our office will get back to you within 2 weeks.",
+    "The refund posts within 2 weeks. No action is needed.",
+  ];
+  for (const text of none) assert.deepEqual(await agentOn29(text, "2026-12-30"), [], text);
+  const kept = [
+    "We can only answer if you return the form within 3 business days.",
+    "Please note that we reply only to forms sent within 3 business days.",
+    "Upload the form within 2 weeks. No action is needed after that.",
+    "Upload the form within 2 weeks. No further action is required.",
+    "Your form is due within 2 weeks. No action is needed.",
+  ];
+  for (const text of kept) assert.equal((await agentOn29(text, "2026-12-30")).length, 1, text);
+});
+
+test("server: an email with no deadline drops even an item the profile vouches for", async () => {
+  const opt = { title: "OPT filing window closes", date: "2027-07-13", ruleId: "opt-window" };
+  assert.deepEqual(await agentOn29("Thanks for coming to the OPT workshop. The slides are online.", opt), []);
+  const items = await agentOn29("Your DSO entered your OPT recommendation in SEVIS yesterday.", opt);
+  assert.deepEqual(items.map((i) => i.ruleId), ["opt-window"], "'yesterday' places the email in time");
 });
 
 test("server: a character split across two output chunks survives, at every byte offset", async () => {
