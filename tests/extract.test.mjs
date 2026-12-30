@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import { SAMPLES } from "../web/data/persona.js";
 import { extractOffline } from "../web/engine/extract.js";
+import { LETTERS, EVENTS, UNUSUAL, NOT_YOURS } from "./fixtures/deadline-wording.mjs";
 
 const TODAY = "2026-12-04";
 
@@ -297,4 +298,20 @@ test("relative: the email's own 'two weeks before your trip' replaces the engine
   const items = itemsOf("Your I-20 was signed on January 8, 2026. Get a new signature at least two weeks before your trip on March 23, 2027.");
   const travel = items.filter((i) => i.ruleId === "i20-travel");
   assert.deepEqual(travel.map((i) => i.date), ["2027-03-09"], JSON.stringify(items.map((i) => [i.date, i.title])));
+});
+
+// The browser reads the same letters as the server's date check. A time counted from today gets a card; one counted
+// from an event the text gives no date for can't, so the last trace line names it.
+test("letters with relative deadlines: a card, a card with a note, or a line that names the wording", () => {
+  const wrong = [];
+  for (const [text, date, want] of [...LETTERS, ...EVENTS, ...UNUSUAL, ...NOT_YOURS]) {
+    const { items, trace } = extractOffline(text, { today: "2026-12-29" });
+    const card = items.find((item) => (want === "none" ? item.date > "2026-12-29" : item.date === date));
+    const got = card ? (/Check this date: the email counts it as "/.test(card.why) ? "note" : "exact") : /counts from a date it doesn't give: "/.test(trace[4]) ? "event" : "none";
+    if (got !== want && !(want === "extra" && got !== "exact")) wrong.push([text, `want ${want} ${date}`, `got ${got} ${items.map((item) => item.date).join()}`]);
+  }
+  assert.deepEqual(wrong, []);
+  const [address] = extractOffline("You must report a new address to SEVIS within 10 days.", { today: "2026-12-29" }).items;
+  assert.equal(address.ruleId, undefined, "the 10-day address rule counts from the move, not from today");
+  assert.match(address.why, /Check this date/);
 });

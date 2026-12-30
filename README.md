@@ -18,10 +18,10 @@ Anchor reads those paragraphs and turns them into a plan with a source for every
 
 | Score-sheet row | Where to see it |
 | --- | --- |
-| **Functionality & Completion** | All 10 pages work on the [live site](https://giakhanh-trieu.github.io/anchor-f1/) with no sign-in. There, the built-in samples replay 17 recorded live MiniMax-M4 runs (labeled with their real time and date), and anything you type runs offline in your browser. 253 automated tests (`npm test`) cover the rule engine, every AI answer check and the server gateway. |
+| **Functionality & Completion** | All 10 pages work on the [live site](https://giakhanh-trieu.github.io/anchor-f1/) with no sign-in. There, the built-in samples replay 17 recorded live MiniMax-M4 runs (labeled with their real time and date), and anything you type runs offline in your browser. 258 automated tests (`npm test`) cover the rule engine, every AI answer check and the server gateway. |
 | **Practical Value** | The problem in under a minute: [video 0:00](https://giakhanh-trieu.github.io/anchor-f1/anchor-demo.mp4#t=0). The [AI reads, code checks idea at 1:11](https://giakhanh-trieu.github.io/anchor-f1/anchor-demo.mp4#t=71). Twenty real rules, each linked to DHS, ICE, eCFR, IRS, USCIS or Federal Student Aid. On the site, open **Travel check**: Mei's trip home fails two re-entry checks, with a dated fix plan and a drafted email to her advisor. |
 | **AI / Qoder Integration** | *Built in Qoder:* 10 agent tasks in the Qoder desktop ([screenshot](#how-qoder-built-it)), each of the four Qoder-built finalist features planned first in `.qoder/specs/`, prompts in `docs/qoder-prompts/`, and a daily Qoder Automation. *Runs on Qoder:* seven features call MiniMax-M4 through the Qoder CLI; the live Agent Inbox run at [video 0:22](https://giakhanh-trieu.github.io/anchor-f1/anchor-demo.mp4#t=22), three more recorded live runs at [0:50](https://giakhanh-trieu.github.io/anchor-f1/anchor-demo.mp4#t=50). |
-| **Creativity & Innovation** | AI reads, code checks, with a measured record: in 5 recorded live Agent Inbox runs, MiniMax-M4 returned 18 deadlines; 8 matched an official rule, 1 was corrected by the rule engine, 8 are dates the email states, and 1 was dropped (counted live on the **How it's built** page). The rule engine checks every deadline the model returns (it confirms or corrects a rule date, keeps a date the email states, and drops the rest) and blocks unsafe advice (CPT for a job that starts after graduation becomes OPT). Plus the Status Shield score, a go / no-go Travel check, a What-if simulator and a Chinese interface that keeps official terms in English. |
+| **Creativity & Innovation** | AI reads, code checks, with a measured record: in 5 recorded live Agent Inbox runs, MiniMax-M4 returned 18 deadlines; 8 matched an official rule, 1 was corrected by the rule engine, 8 are dates the email states, and 1 was dropped (counted live on the **How it's built** page). The rule engine checks every deadline the model returns (it confirms or corrects a rule date, keeps a date the email states, keeps one it can't confirm with a note to check it, and drops the rest) and blocks unsafe advice (CPT for a job that starts after graduation becomes OPT). Plus the Status Shield score, a go / no-go Travel check, a What-if simulator and a Chinese interface that keeps official terms in English. |
 | **Presentation & Demo** | The [1:39 video](https://giakhanh-trieu.github.io/anchor-f1/anchor-demo.mp4) (the problem 0:00, what Anchor is 0:09, the internship offer read live on Qoder 0:22, the rest of the app 0:50, the idea 1:11, how Qoder built it 1:17) and the app's **How it's built** page with the full build log. |
 
 ## The AI workflow: input → AI process → output
@@ -41,9 +41,11 @@ flowchart LR
   B --> C{"Rule engine<br/>20 official rules"}
   C -->|"date stated in the email"| D["kept"]
   C -->|"date set by a rule"| E["recomputed"]
+  C -->|"time in the email it can't confirm"| I["kept, with a note<br/>to check the date"]
   C -->|"anything else"| F["dropped"]
   D --> G["Her plan: timeline,<br/>Status Shield, calendar"]
   E --> G
+  I --> G
   C -.->|"reply fails a check"| H["offline answer<br/>for that one request"]
   H --> G
 ```
@@ -107,7 +109,7 @@ date math, so a model can never miscompute a legal deadline.
 
 ```bash
 npm start            # http://localhost:5173 with the live Qoder agent (needs `npx qodercli` signed in)
-npm test             # 253 tests: rule engine, extractor, pasted emails, source quotes, recorded-run replay, money review, AI task validators, server gateway (fake Qoder CLI), documents, travel, ask, calendar, 中文
+npm test             # 258 tests: rule engine, extractor, pasted emails, source quotes, recorded-run replay, money review, AI task validators, server gateway (fake Qoder CLI), documents, travel, ask, calendar, 中文
 ```
 
 The static version (recorded live runs for the samples, offline agent for typed text) works from any file server: `python3 -m http.server -d web`.

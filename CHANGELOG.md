@@ -233,7 +233,7 @@ section is drawn from the real Qoder sidebar, a real spec file and the real test
 
 Tests: 235, all passing (`npm test`).
 
-### Date and text fixes (Dec 29)
+### Date and text fixes (Dec 29-30)
 
 - **Relative deadlines without a written date.** "Within 2 weeks", "within 3 months", "within 10 calendar days" and
   number words up to twelve ("within two weeks", "within a month") now keep their deadline. Before, the last date check
@@ -243,4 +243,9 @@ Tests: 235, all passing (`npm test`).
 - **Non-English text.** A character split across two chunks of the model's output arrives whole.
 - **I-94.** Both travel checks accept the same spellings of "D/S".
 
-Tests: 253, all passing (`npm test`).
+- **Deadlines stay unless the wording rules them out.** A time in the email is dropped only when it is the sender's own
+  ("we will reply within 3 days"), a past fact or an amount ("20 hours per week"). When the code can't confirm the date
+  or who must act, the card says "Check this date". Before, a list of request words decided, so "Respond 30 days after
+  service" was lost. The browser extractor now reads "within 10 days" and "by Friday" the same way.
+
+Tests: 258, all passing (`npm test`).

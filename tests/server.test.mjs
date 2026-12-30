@@ -7,6 +7,7 @@ import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from "no
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { LETTERS, EVENTS, UNUSUAL, NOT_YOURS } from "./fixtures/deadline-wording.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, "..");
@@ -287,9 +288,37 @@ test("server: 'within 0 days' means today and 'within 1 day' means tomorrow at t
 
 test("server: 'within' without a length of time creates no deadline", async () => {
   // dated today and tomorrow, so any window at all would let one through
-  for (const place of ["within the university", "within a department", "within two offices", "within weeks", "within 2 weekend offices", "in 3 buildings", "open for 2 weeks", "after 2 weeks of vacation"]) {
+  for (const place of ["within the university", "within a department", "within two offices", "within 2 weekend offices", "in 3 buildings"]) {
     assert.deepEqual(await keptFor(`Please return the signed housing form to any office ${place}.`, "2026-12-08"), [], place);
   }
+});
+
+// The model's items for each row: its date, plus the second date that must go.
+const outcomes = async (rows) => {
+  const wrong = [];
+  for (const [text, date, want, { quote, not } = {}] of rows) {
+    const items = await agentOn29(text, { date, evidence: quote }, ...(not ? [not] : []));
+    const got = items.map((i) => `${i.date}${/Check this date: the email counts it as "/.test(i.why) ? " note" : ""}`).join();
+    const expected = want === "none" ? "" : want === "exact" ? date : `${date} note`;
+    if (got !== expected) wrong.push([text, `want ${expected || "nothing"}`, `got ${got || "nothing"}`]);
+  }
+  return wrong;
+};
+
+test("server: deadlines in benefits, court, visa, housing and billing letters", async () => {
+  assert.deepEqual(await outcomes(LETTERS), []);
+});
+
+test("server: a time counted from an event stays with a note, however short the model's quote is", async () => {
+  assert.deepEqual(await outcomes(EVENTS), []);
+});
+
+test("server: a deadline stays without any of the usual request words, even with the sender as the subject", async () => {
+  assert.deepEqual(await outcomes(UNUSUAL), []);
+});
+
+test("server: the sender's own time, a past fact and an amount give no deadline", async () => {
+  assert.deepEqual(await outcomes(NOT_YOURS), []);
 });
 
 // The model's items for one email that has no other deadline in it, read on December 29, 2026.

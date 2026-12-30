@@ -34,7 +34,8 @@ about 6,250 lines. A Qoder Automation is the proactive watcher: it is scheduled 
 **How do you stop the AI from hallucinating a legal deadline?**
 That's the core design. The model can read and plan, but it doesn't get the final word on a date. Every
 date it returns is checked by our deterministic rule engine, which confirms it, corrects it to the rule's date, or
-drops the item when neither a rule nor the email backs it. The server also validates every item: real dates, allowed categories, allowed severity levels.
+drops the item when neither a rule nor the email backs it. A deadline the email words loosely ("30 days after the
+hearing") stays with a note to check the date, because losing a real one is worse. The server also validates every item: real dates, allowed categories, allowed severity levels.
 
 **What if Qoder is slow or down?**
 Anchor falls back to an offline extractor with the exact same output format, so the user never sees an error.
@@ -69,7 +70,7 @@ using only built-in modules. The Qoder CLI is the model, the Federal Register AP
 hosted on GitHub Pages.
 
 **How did you test it?**
-253 automated tests, up from 13 at the hackathon: the rule engine (OPT window, 10-day address rule, travel
+258 automated tests, up from 13 at the hackathon: the rule engine (OPT window, 10-day address rule, travel
 signature, CPT, 20-hour limit, month-end date math, the Shield score), the extractor across five realistic emails,
 pasted emails and their source quotes, the server gateway against a fake Qoder CLI, every AI answer check, the
 recorded-run replay, My Documents, Travel check (including the six-month passport exemptions and automatic
@@ -129,7 +130,7 @@ finished the review fixes, the Calendar and the Chinese interface with other too
 "I don't know yet, and I wouldn't want to guess on something that affects someone's visa. That's why every rule in
 Anchor links to its official source. It's on my list to check."
 
-**"Which model does the live agent use?"** "MiniMax-M4, served through the Qoder CLI. Seven features call it through one gateway. Every date and dollar figure in a reply must come from the student's data or a cited rule, and the rule engine checks every Agent Inbox date: it confirms or corrects a rule date, keeps a date the email states and drops the rest. On the public link the same pipeline runs offline, so judges always get an answer."
+**"Which model does the live agent use?"** "MiniMax-M4, served through the Qoder CLI. Seven features call it through one gateway. Every date and dollar figure in a reply must come from the student's data or a cited rule, and the rule engine checks every Agent Inbox date: it confirms or corrects a rule date, keeps a date the email states, marks one it can't confirm for checking, and drops the rest. On the public link the same pipeline runs offline, so judges always get an answer."
 
 **"What if the model gets the money advice wrong?"** "Code checks every plan. Each action has to point at a real bill or scholarship, every dollar amount has to exist in the data, and if the model contradicts a status, like treating autopay as on when it's off, the rule-based action replaces it. We caught that exact mistake in testing and added a test for it."
 
