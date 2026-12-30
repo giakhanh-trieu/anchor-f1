@@ -346,6 +346,11 @@ test("server: every common way to write a relative deadline keeps the model's it
     ["within 30 days from December 29", "2027-01-28", "2027-01-29"],
     ["within 30 days of the date you receive this letter", "2027-01-28", "2027-01-29"],
     ["within 10 days after receipt of this notice", "2027-01-08", "2027-01-09"],
+    ["within about 2 weeks", "2027-01-12", "2027-01-13"],
+    ["in approximately two weeks", "2027-01-12", "2027-01-13"],
+    ["within roughly the next 10 days", "2027-01-08", "2027-01-09"],
+    ["within 72 hrs", "2027-01-01", "2027-01-02"],
+    ["within 72hrs", "2027-01-01", "2027-01-02"],
   ];
   const wrong = [];
   for (const [form, due, late] of forms) {
@@ -369,6 +374,36 @@ test("server: a range such as 'within 1-2 weeks' is due at its shorter end, and 
     assert.deepEqual(items.map((i) => [i.title, i.date]), [["Return form 1", short], ["Return form 2", short]], form);
     assert.match(items[1].why, new RegExp(`Rule engine set the date to ${short} \\(model said ${long}\\)`));
   }
+});
+
+test("server: 'a few' and 'several' are due on the third, and a longer reading up to seven moves there", async () => {
+  // [wording, the third, the seventh, the first date past both]
+  const forms = [
+    ["within a few days", "2027-01-01", "2027-01-05", "2027-01-06"],
+    ["within the next few days", "2027-01-01", "2027-01-05", "2027-01-06"],
+    ["within several days", "2027-01-01", "2027-01-05", "2027-01-06"],
+    ["within a few weeks", "2027-01-19", "2027-02-16", "2027-02-17"],
+  ];
+  for (const [form, short, long, late] of forms) {
+    const items = await agentOn29(`Please return the signed housing form ${form}.`, short, long, late);
+    assert.deepEqual(items.map((i) => [i.title, i.date]), [["Return form 1", short], ["Return form 2", short]], form);
+  }
+});
+
+test("server: 'you have 10 days to' is a deadline, and a stay or a holiday is not", async () => {
+  const kept = [
+    "You have 10 days to return the signed housing form.",
+    "You will have ten (10) days to return the signed housing form.",
+    "You now have only 10 days left to return the signed housing form.",
+    "Students have 10 days from today to return the signed housing form.",
+    "Return the signed housing form. You have 10 days.",
+    "You have 10 days\nReturn the signed housing form to the front desk",
+  ];
+  for (const text of kept) assert.deepEqual((await agentOn29(text, "2027-01-08", "2027-01-09")).map((i) => i.date), ["2027-01-08"], text);
+  const none = ["You have 10 days of vacation.", "You have 10 days in the lab.", "We have 10 days to review the housing form."];
+  for (const text of none) assert.deepEqual(await agentOn29(text, "2026-12-30"), [], text);
+  const [item] = await agentOn29("You have 30 days after your arrival to return the signed housing form.", "2027-02-20");
+  assert.match(item.why, /Check this date: the email counts it as "You have 30 days after your arrival/);
 });
 
 test("server: a rule item survives 'within ten (10) days'", async () => {
@@ -405,11 +440,82 @@ test("server: a deadline counted from another date is kept with a note, not coun
   assert.deepEqual(await agentOn29("Apply for housing within 10 days of your arrival.", moved), [], "nothing in the email says the student moved");
 });
 
+test("server: a phrase counted from an event needs a request around it", async () => {
+  const invented = ["2027-07-13", "2031-01-01"];
+  const none = [
+    "The library opened 30 days after the renovation. Enjoy the new space.",
+    "Thirty days after the renovation, the library opened. Please enjoy the new space.",
+    "Please visit us. The library opened 30 days after the renovation.",
+  ];
+  for (const text of none) assert.deepEqual(await agentOn29(text, ...invented), [], text);
+  const kept = [
+    "Your signed form is due 30 days after the hearing.",
+    "Return the signed form 30 days after the hearing.",
+    "Leave the U.S. 60 days after your program end date.",
+    "- Welcome to campus\n- Return the signed form 30 days after the hearing",
+    "The grace period ends 60 days after your program end date.",
+  ];
+  for (const text of kept) assert.equal((await agentOn29(text, "2027-07-13")).length, 1, text);
+  const quote = { date: "2027-07-13", evidence: "signed form\n30 days after the hearing" };
+  const [item] = await agentOn29("Please return the signed form 30 days after the hearing.", quote);
+  assert.match(item.why, /Check this date/, "a short quote may leave the request out");
+});
+
+test("server: a deadline stays when the office also says when it will reply", async () => {
+  // Each asks for the form within 10 days. No other window reaches January 8.
+  const mixed = [
+    "Return the signed form within 10 days and we will reply within 3 business days.",
+    "Send us your I-20 within 10 days, and our office will get back to you.",
+    "Housing form\n- We usually reply within 3 business days\n- Return the signed form within 10 days",
+    "Housing form\n- Return the signed form within 10 days\n- We usually reply within 3 business days",
+    "Return the signed form within 10 days, but we reply within 3 business days.",
+    "Return the signed form within 10 days; our team will respond within 3 business days.",
+    "Return the signed form within 10 days, we will reply by email.",
+    "Return the signed form within 10 days\nWe will reply within 3 business days",
+    "We will reply within 3 business days and you can return the signed form within 10 days.",
+    "We will reply in 3 days and you can return the signed form in 10 days.",
+    "We will reply by email and expect the signed form within 10 days.",
+    "We usually reply by email, but return the signed form within 10 days.",
+    "Our office will respond by email; return the signed form within 10 days.",
+    "Our office will respond by email, return the signed form within 10 days.",
+    "Our office will respond by email: return the signed form within 10 days.",
+    "We will reply by email \u2013 return the signed form within 10 days.",
+    "We always reply by email\nReturn the signed form within 10 days",
+    "Housing form\n\u2022 We always reply by email\n\u2022 return the signed form within 10 days",
+    "We will reply by email \u2014 return the signed form within 10 days.",
+    "We will reply by email - return the signed form within 10 days.",
+    "We always reply by email (return the signed form within 10 days).",
+    "We always reply by email \u2022 return the signed form within 10 days",
+    "We always reply by letter from Room B. Return the signed form within 10 days.",
+    "We usually reply by email but expect the signed form within 10 days.",
+    "We can answer by email or you can return the signed form within 10 days.",
+    "We will reply once you return the signed form within 10 days.",
+    "We will reply after you return the signed form within 10 days.",
+    "We reply within 3 business days to forms you return within 10 days.",
+    "Within 3 business days we will reply, and you can return the signed form within 10 days.",
+  ];
+  const wrong = [];
+  for (const text of mixed) {
+    const dates = (await agentOn29(text, "2027-01-08", "2027-01-09")).map((i) => i.date);
+    if (dates.join() !== "2027-01-08") wrong.push([text, `got ${dates.join() || "nothing"}`]);
+  }
+  assert.deepEqual(wrong, []);
+  const slow = "Return the signed form within 10 days, and we will reply within 3 weeks.";
+  assert.deepEqual((await agentOn29(slow, "2027-01-08", "2027-01-19")).map((i) => i.date), ["2027-01-08"], "the office's three weeks are not the student's");
+});
+
 test("server: a length of time that asks nothing of the student opens no window", async () => {
   const none = [
     "We usually reply to questions within 3 business days.",
     "Thanks for writing. Our office will get back to you within 2 weeks.",
     "The refund posts within 2 weeks. No action is needed.",
+    "The refund posts within 2 weeks.\nNo action is needed.",
+    "Our office will get back to you\nwithin 2 weeks.",
+    "We usually respond to all questions about housing contracts within 3 business days.",
+    "Within 3 business days, our office will get back to you.",
+    "Within 2 days of receiving your question, we will reply.",
+    "Thanks for writing, and within 3 business days we will reply.",
+    "We will get back to you within a few days.",
   ];
   for (const text of none) assert.deepEqual(await agentOn29(text, "2026-12-30"), [], text);
   const kept = [

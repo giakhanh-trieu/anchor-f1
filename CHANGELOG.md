@@ -243,4 +243,4 @@ Tests: 235, all passing (`npm test`).
 - **Non-English text.** A character split across two chunks of the model's output arrives whole.
 - **I-94.** Both travel checks accept the same spellings of "D/S".
 
-Tests: 242, all passing (`npm test`).
+Tests: 253, all passing (`npm test`).

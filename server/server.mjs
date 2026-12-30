@@ -1161,17 +1161,21 @@ const ONES = [
   "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
 ];
 const TENS = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
-const COUNT = `(?:\\d{1,3}|(?:${TENS.join("|")})(?:[- ](?:${ONES.slice(0, 9).join("|")})\\b)?|${[...ONES].reverse().join("|")}|(?:an? )?couple(?: of)?|an?)`;
+const COUNT = `(?:\\d{1,3}|(?:${TENS.join("|")})(?:[- ](?:${ONES.slice(0, 9).join("|")})\\b)?|${[...ONES].reverse().join("|")}|(?:an? )?(?:couple(?: of)?|few)|several|an?)`;
 const SPAN = new RegExp(
-  "\\b(?:(within|in|(?:no|not) (?:later|more) than) )?(?:(?:the )?(next|following|coming) )?" +
-    `(?:(${COUNT})(?: ?\\(${COUNT}\\))?(?: ?(?:[-\u2010-\u2014]|to|or) ?(${COUNT}))? )?` +
-    "(business |working |calendar )?(hour|day|week|wk|month|year)s?\\b",
+  "\\b(?:(within|in|(?:no|not) (?:later|more) than|(?:you|(?:student|applicant|tenant)s?)(?:['\u2019]ll| (?:will|now|still|only))* ha(?:ve|s)) )?" +
+    "(?:(?:about|approximately|approx\\.?|around|roughly|at most|just|only) )?(?:(?:the )?(next|following|coming) )?" +
+    `(?:(${COUNT})(?: ?\\(${COUNT}\\))?(?: ?(?:[-\u2010-\u2014]|to|or) ?(${COUNT}))? ?)?` +
+    "(business |working |calendar )?(hour|hr|day|week|wk|month|year)s?\\b",
   "gi",
 );
+// "A few days" is due on the third; the model may read it as anything up to seven, so the longer end of the range is 7.
+const FEW = /few|several/i;
 function countOf(words) {
   const word = words.toLowerCase();
   if (/^\d/.test(word)) return Number(word);
   if (word.includes("couple")) return 2;
+  if (FEW.test(word)) return 3;
   const [tens, ones = ""] = word.split(/[- ]/);
   if (TENS.includes(tens)) return (TENS.indexOf(tens) + 2) * 10 + ONES.indexOf(ones) + 1;
   return ONES.indexOf(word) + 1 || 1; // "a", "an"
@@ -1189,21 +1193,47 @@ const FROM_TODAY =
   /^ (?:of|from|after|following) (?:today|now|(?:(?:the )?(?:date|day|receipt) (?:of )?|(?:you (?:receive|get|read)|receiving|getting|reading) )*(?:this|our) (?:e-?mail|message|letter|notice|notification)|(?:the )?(?:date of )?(?:receipt|notification))\b/i;
 const NEXT_DATE = /^[ ,(]*(?:(?:dated|on|of) )?(?=\d|[a-z]{3,9}\.? \d)[^.;)]{0,20}/i;
 
+// "You have 10 days to return the form" sets a deadline; "you have 10 days of vacation" doesn't.
+const YOU_HAVE = /\bha(?:ve|s)$/i;
+const TO_ACT = /^(?: left| remaining)?(?:$|[^\w ]| \(| (?:to|in which|from|after|following|before|until)\b)/i;
+
 // "We usually reply within 3 days" and "The refund posts within 2 weeks. No action is needed." ask nothing of the
 // student. Any sign of a request keeps the window: a lost deadline costs more than an extra one.
 const REQUEST = /\b(?:please|must|should|need|have to|has to|due|deadline|required?|if|when|only|so)\b/i;
-const OUR_REPLY = /\b(?:we|our (?:office|team|staff))(?: (?:will|can|usually|typically|normally|generally|always|try to|aim to))* (?:reply|respond|answer|get back|write back)\b/i;
-function asksNothing(flat, index) {
-  const start = Math.max(...[". ", "! ", "? "].map((stop) => flat.lastIndexOf(stop, index) + 1));
-  const [sentence, next = ""] = flat.slice(start, start + 1000).trim().split(/(?<=[.!?]) /);
-  if (REQUEST.test(sentence)) return false;
-  return OUR_REPLY.test(sentence) || (/^(?:the|this|your|an?) /i.test(sentence) && /^no (?:further )?action is (?:needed|required)[.!]?$/i.test(next));
+const OUR_REPLY = "\\b(?:we|our (?:office|team|staff))(?: (?:will|can|usually|typically|normally|generally|always|try to|aim to))* (?:reply|respond|answer|get back|write back)\\b";
+// The reply has to own the length of time: nothing between the two may start another clause, line or list item.
+const REPLY_THEN_SPAN = new RegExp(`${OUR_REPLY}(?:(?!\\b(?:within|and|but|or|once|after)\\b| - )[^.,;:(\\n\u2013\u2014\u2022*]){0,60}$`, "i");
+// "Within 3 days, we will reply" at the start of a clause. "Return the form within 10 days, we will reply" is a request.
+const CLAUSE_START = /(?:^|\n|\b(?:and|but) )[\W\d]{0,5}$/i;
+const SPAN_THEN_REPLY = new RegExp(`^(?: (?:of|from|after) (?:receiving|getting|receipt) [^,;:\\n]{0,40},)?,?\\s${OUR_REPLY}`, "i");
+// The sentence around an index, the one after it, and where it starts. The stop in "U.S. " doesn't end a sentence.
+function sentenceAt(lines, index) {
+  const start = /^(?:[\s\S]*(?<!\b[A-Z])[.!?]\s)?/.exec(lines.slice(0, index))[0].length;
+  const [sentence, next = ""] = lines.slice(start, start + 1000).split(/(?<=(?<!\b[A-Z])[.!?])\s/);
+  return { start, sentence, next };
 }
+function asksNothing(lines, index, phrase) {
+  const { start, sentence, next } = sentenceAt(lines, index);
+  if (REQUEST.test(sentence)) return false;
+  const before = lines.slice(Math.max(start, index - 200), index);
+  if (REPLY_THEN_SPAN.test(before)) return true;
+  if (CLAUSE_START.test(before) && SPAN_THEN_REPLY.test(lines.slice(index + phrase.length))) return true;
+  return /^(?:the|this|your|an?) /i.test(sentence) && /^no (?:further )?action is (?:needed|required)[.!]?$/i.test(next);
+}
+// "The library opened 30 days after the renovation" is a fact. Without "within" or a similar opener, a length of time
+// counted from an event is a deadline only in a sentence that asks for something or says when something ends.
+const INSTRUCTION =
+  /(?:^|[,;:\n\u2022*-] ?|\b(?:and|then) )(?:apply|bring|complete|contact|file|leave|move|pay|register|renew|report|return|schedule|send|sign|submit|upload)\b|\b(?:last day|closes|ends|expires)\b/i;
+const asksSomething = (sentence) => REQUEST.test(sentence) || INSTRUCTION.test(sentence);
 
 // What the relative wording in the email allows. `windows` are inclusive ISO ranges [from, to, longer end of "1-2
-// weeks"] counted from today; `elsewhere` holds the phrases that count from another date, which gives no range.
+// weeks"] counted from today; `elsewhere` holds the phrases that count from another date, which gives no range,
+// each with the few words that find it in a quote.
 function relativeWindows(text, today) {
-  const flat = String(text).replace(/\s+/g, " ");
+  // Same length as `flat`, but a line that doesn't start with a small letter keeps its line break: it is a new line or
+  // list item, not a wrapped sentence.
+  const lines = String(text).replace(/\s+/g, (gap, at, all) => (gap.includes("\n") && !/\p{Ll}/u.test(all[at + gap.length] || "") ? "\n" : " "));
+  const flat = lines.replace(/\n/g, " ");
   const s = flat.toLowerCase();
   const out = [];
   const elsewhere = [];
@@ -1219,18 +1249,21 @@ function relativeWindows(text, today) {
     const rest = flat.slice(match.index + phrase.length);
     const from = COUNTED_FROM.exec(rest);
     if (!opener && (!from || from[1].toLowerCase() === "of")) continue; // "2 weeks of vacation"
-    if (asksNothing(flat, match.index)) continue;
+    if (YOU_HAVE.test(opener) && !TO_ACT.test(lines.slice(match.index + phrase.length))) continue;
+    if (asksNothing(lines, match.index, phrase)) continue;
     if (from) {
       const now = FROM_TODAY.exec(rest);
       const written = datesIn((NEXT_DATE.exec(rest.slice((now || from)[0].length)) || [""])[0]);
       if (written.length ? !datesOk(today, written) : !now) {
-        elsewhere.push(phrase + (now ? now[0] : /^(?:[^.,;:!?()]|\.(?=\S)){0,60}(?!\w)/.exec(rest)[0]).trimEnd());
+        if (!opener && !asksSomething(sentenceAt(lines, match.index).sentence)) continue;
+        const wording = phrase + (now ? now[0] : /^(?:[^.,;:!?()]|\.(?=\S)){0,60}(?!\w)/.exec(rest)[0]).trimEnd();
+        elsewhere.push({ wording, key: (phrase + from[0]).toLowerCase() });
         continue;
       }
     }
-    const unit = unitWord.toLowerCase().replace("wk", "week");
+    const unit = unitWord.toLowerCase().replace("wk", "week").replace("hr", "hour");
     const business = /^(?:business|working)/i.test(kind || "");
-    const ends = [count || "a", longer || count || "a"].map((n) => addSpan(today, countOf(n), unit, business));
+    const ends = [count || "a", longer || (FEW.test(count) ? "7" : count) || "a"].map((n) => addSpan(today, countOf(n), unit, business));
     out.push([anchor, ...ends.sort()]);
   }
   if (/\bthis week\b/.test(s)) out.push([today, day(toSunday)]);
@@ -1327,7 +1360,8 @@ async function crossCheckDates(items, text, today) {
   // that has no such wording.
   const fromElsewhere = (item) => {
     if (EVENT_RULES.has(item.ruleId) || !elsewhere.length || item.date < today) return false;
-    const [quoted] = item.evidence ? relativeWindows(item.evidence, today).elsewhere : elsewhere;
+    const quote = String(item.evidence || "").replace(/\s+/g, " ").toLowerCase();
+    const quoted = elsewhere.find(({ key }) => !quote || quote.includes(key))?.wording;
     if (!quoted) return false;
     item.why = `${item.why || ""} Check this date: the email counts it as "${quoted}".`.trim();
     return true;
