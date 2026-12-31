@@ -268,4 +268,12 @@ Tests: 235, all passing (`npm test`).
 - **Chinese "next Friday"** was a week early. The note on a card is translated, and a card with no date says that it can't
   be saved instead of showing a button that does nothing.
 
-Tests: 279, all passing (`npm test`).
+- **Each card explains its own sentence.** The browser extractor called every sentence it didn't recognize Academic, so a
+  parking fee, a housing form and an appeal all said "Dropping below the required units" and "Enroll in a backup course".
+  They now get an explanation about payments, or a neutral one with the tag "Other" and Medium instead of High.
+- **Official rules only where they apply.** "Drop off your books", "Come to office hours", "Move your car", "Opt out" and
+  "Your lease ends" were marked Critical with an F-1 rule. They no longer are.
+- **Chinese explanations.** The browser extractor's own explanations and steps are translated. The model's words stay as
+  written.
+
+Tests: 285, all passing (`npm test`).

@@ -8,6 +8,8 @@ import { answerOffline } from "../web/engine/ask-offline.js";
 import { RULES } from "../web/data/rules.js";
 import { PERSONA, DOCUMENTS, SEED_ITEMS } from "../web/data/persona.js";
 import { deriveDeadlines } from "../web/engine/rules-engine.js";
+import { extractOffline } from "../web/engine/extract.js";
+import { TOPICS } from "./fixtures/card-topics.mjs";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const CJK = /[㐀-鿿]/;
@@ -105,6 +107,17 @@ test("i18n: every rule title and summary has a translation", () => {
 test("i18n: seeded and derived timeline titles have translations", () => {
   const items = [...SEED_ITEMS, ...deriveDeadlines({ ...PERSONA, moveDate: "2026-12-02", plannedReturn: "2027-01-12" }, "2026-12-08")];
   for (const item of items) assert.ok(translated(item.title), item.title);
+});
+
+test("i18n: a card's explanation and steps read in Chinese", () => {
+  const more = [
+    "Submit your I-765 by January 20, 2027.", "Your TA hours start January 20, 2027.", "Extend your I-20 by January 20, 2027.", "The $4,000 scholarship award application is due January 20, 2027.",
+  ];
+  for (const text of [...TOPICS.map(([t]) => t), ...more]) {
+    const [item] = extractOffline(text, { today: "2026-12-29" }).items;
+    assert.ok(translated(item.why.replace(/ (?:Check this date|Counted) .*$| Check this date: .*$/, "")), item.why);
+    for (const step of item.steps.filter((s) => !/ by \d{4}-/.test(s))) assert.ok(translated(step), step);
+  }
 });
 
 test("i18n: getLang falls back to English without storage", () => {

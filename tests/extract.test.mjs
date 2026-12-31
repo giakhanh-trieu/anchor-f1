@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { SAMPLES } from "../web/data/persona.js";
 import { addAllPlan, extractOffline, resultStatus, retraceForShown, sameDeadline, uniqueShown } from "../web/engine/extract.js";
 import { LETTERS, EVENTS, UNUSUAL, NOT_YOURS, LABELED, AIMED, UNSEEN } from "./fixtures/deadline-wording.mjs";
+import { EXPLAINS, TOPICS } from "./fixtures/card-topics.mjs";
 
 const TODAY = "2026-12-04";
 
@@ -327,6 +328,61 @@ test("letters with relative deadlines: a dated card, a card with a note, or a ca
 
 test("every deadline in the three labeled sets gets a card", () => {
   assert.deepEqual(misread([...LABELED, ...AIMED, ...UNSEEN].map(([, ...row]) => row)), []);
+});
+
+test("a card explains the subject of its own sentence", () => {
+  const explained = (why) => Object.keys(EXPLAINS).find((name) => EXPLAINS[name].test(why)) || why;
+  const got = TOPICS.map(([text]) => [text, ...extractOffline(text, { today: "2026-12-29" }).items.flatMap((item) => [item.category || "other", explained(item.why)])]);
+  assert.deepEqual(got.filter((row, i) => String(row) !== String(TOPICS[i])), []);
+});
+
+test("no card in the labeled sets explains units, work hours, taxes, a job or a scholarship its sentence doesn't name", () => {
+  const named = {
+    units: /\b(?:units?|credits?|enroll\w*|regist\w*|courses?|class(?:es)?|drop\w*|withdr\w*)\b/i,
+    hours: /\b(?:work\w*|jobs?|shifts?|employ\w*|supervisor|on-campus)\b/i,
+    tax: /\b(?:tax\w*|irs|w-?2|1040\S*|8843|1042\S*)\b/i,
+    job: /\b(?:jobs?|employ\w*|work\w*|offers?|hire|intern\w*|opt|cpt|i-9|i-765|timesheet)\b/i,
+    scholarship: /\b(?:scholarships?|grants?|awards?|fellowships?)\b/i,
+    bill: /\b(?:tuition|enroll\w*|classes|courses|registration)\b|học phí|学费/i,
+  };
+  const texts = [...LETTERS, ...EVENTS, ...UNUSUAL, ...NOT_YOURS, ...[...LABELED, ...AIMED, ...UNSEEN].map(([, ...row]) => row)].map(([text]) => text);
+  const wrong = texts.flatMap((text) =>
+    extractOffline(text, { today: "2026-12-29" }).items
+      .filter((item) => Object.entries(named).some(([name, words]) => EXPLAINS[name].test(item.why) && !words.test(item.evidence)))
+      .map((item) => [text, item.why]),
+  );
+  assert.deepEqual(wrong, []);
+});
+
+test("an official rule is attached only to a sentence about it, and an unknown subject isn't marked High", () => {
+  const card = (text) => cardsOn29(text)[0];
+  for (const text of ["Drop off the keys by January 20, 2027.", "Move your car by January 20, 2027.", "We moved the meeting to January 20, 2027.", "Your lease ends January 20, 2027.", "Come to office hours by January 20, 2027.", "Use your meal plan credits by January 20, 2027."]) {
+    const items = cardsOn29(text);
+    assert.deepEqual(items.map((i) => [i.date, i.category, i.severity, i.ruleId]), [["2027-01-20", undefined, "medium", undefined]], text);
+    assert.deepEqual(items[0].steps, ["Confirm the exact deadline", "Ask the sender if anything is unclear", "Complete the task and save proof"]);
+  }
+  for (const text of [
+    "Accept the job offer by January 20, 2027.", "Your job start date is January 20, 2027.", "Give your employer Form I-9 on a business day by January 20, 2027.",
+    "Submit the job hours form by January 20, 2027.", "Complete the enrollment verification form by January 20, 2027.",
+    "Bring your lease to the visa interview by January 20, 2027.", "See your DSO before winter break, by January 20, 2027.",
+  ]) assert.equal(card(text).ruleId, undefined, text);
+  assert.equal(card("Send your CPT letter to the DSO by January 20, 2027.").ruleId, "cpt-auth");
+  assert.equal(card("Drop the course by January 20, 2027.").ruleId, "full-time");
+  assert.equal(card("You must report a new address to SEVIS by January 20, 2027.").ruleId, "sevis-address");
+  assert.equal(card("Enroll in autopay by January 20, 2027.").category, undefined);
+  assert.ok(card("Renew your visa by January 20, 2027.").steps.includes("Ask your DSO if it affects your status"));
+});
+
+test("a weak word counts only in a letter that names its subject", () => {
+  const categories = (text) => extractOffline(text, { today: "2026-12-29" }).items.map((item) => item.category);
+  assert.deepEqual(categories("Applications are due January 9, 2027."), [undefined]);
+  assert.deepEqual(categories("Pacific Rim Scholarship\nApplications are due January 9, 2027."), ["scholarship"]);
+  assert.deepEqual(categories("This offer expires on January 9, 2027."), [undefined]);
+  assert.deepEqual(categories("The position is open.\nThis offer expires on January 9, 2027."), ["employment"]);
+  assert.deepEqual(categories("Student jobs are open.\nAccept the offer of housing by January 9, 2027."), [undefined]);
+  const saved = { title: "Return the signed housing form", date: "2027-01-08" };
+  assert.ok(sameDeadline({ ...saved, title: "Return your signed housing form" }, saved), "two cards with no category can be the same deadline");
+  assert.doesNotMatch(cardsOn29("Accept our offer of a room by January 9, 2027.")[0].why, /internship/);
 });
 
 const cardsOn29 = (text) => extractOffline(text, { today: "2026-12-29" }).items;

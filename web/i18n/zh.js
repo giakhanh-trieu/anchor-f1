@@ -909,6 +909,66 @@ const UI = {
   "Enroll in your backup course before dropping anything": "退任何课之前，先选上备选课程",
   "Screenshot your schedule": "截图保存课表",
 
+  // What a card of the browser extractor explains, and its steps (planFor in engine/extract.js)
+  "Missing this deadline can create a status or financial problem.": "错过这个截止日期可能带来身份或财务方面的问题。",
+  "Confirm the exact deadline": "确认准确的截止日期",
+  "Ask your DSO if it affects your status": "询问 DSO 这是否影响你的身份",
+  "Ask the sender if anything is unclear": "有不清楚的地方就问发件人",
+  "Complete the task and save proof": "完成这件事并保存凭证",
+  "Dropping below the required units without DSO approval breaks your F-1 status.": "未经 DSO 批准降到规定学分以下会破坏你的 F-1 身份。",
+  "Meet your academic adviser": "与学业顾问面谈",
+  "Enroll in a backup course first": "先选上一门备选课程",
+  "Screenshot your final schedule": "截图保存最终课表",
+  "Missing this date can hold up your classes or your degree.": "错过这个日期可能耽误你的课程或学位。",
+  "Check what the registrar or your department needs": "确认注册处或院系需要什么",
+  "Finish it a few days early": "提前几天完成",
+  "Save the confirmation": "保存确认信息",
+  "A late payment adds fees and can block enrollment, which is what keeps your F-1 status valid.":
+    "逾期付款会产生费用，还可能导致无法注册，而保持注册正是维持 F-1 身份的关键。",
+  "Paying late can add fees or end what the payment covers.": "逾期付款可能产生额外费用，或使所付项目失效。",
+  "Check the amount and due date in the portal": "在门户中核对金额和截止日期",
+  "Schedule the payment at least three business days early": "至少提前三个工作日安排付款",
+  "This is money coming to you, so check that it arrives on time.": "这是你会收到的钱，请确认按时到账。",
+  "Check that the payment reached your account": "确认款项已到账",
+  "Contact the office that pays it if it is late": "如果没有按时到账，联系发放的办公室",
+  "Keep the payment record": "保留付款记录",
+  "Every F-1 student must file the required tax forms, even with little or no U.S. income.":
+    "每位 F-1 学生都必须递交规定的税表，即使在美国收入很少或没有收入。",
+  "Collect your W-2 or 1042-S": "收集你的 W-2 或 1042-S",
+  "Use the school's nonresident tax software": "使用学校提供的非居民报税软件",
+  "File and keep a copy": "报税并保留副本",
+  "Missing this employment deadline can cost you the job or your work authorization.": "错过这个工作相关的截止日期，可能会失去这份工作或工作许可。",
+  "Confirm the details with your employer": "与雇主确认细节",
+  "Tell your DSO before the date": "在该日期之前告诉 DSO",
+  "Keep a written confirmation": "保留书面确认",
+  "Working more than 20 hours a week while school is in session violates F-1 status.": "学期中每周工作超过 20 小时违反 F-1 身份规定。",
+  "Cap your shifts at 20 hours": "把每周排班控制在 20 小时以内",
+  "Tell your supervisor in writing": "书面告知主管",
+  "Keep a copy of your schedule": "保留一份排班表",
+  "This is an on-campus job: while classes are in session you can work at most 20 hours a week across all on-campus jobs.":
+    "这是校内工作：学期中，所有校内工作每周合计最多 20 小时。",
+  "Confirm your weekly hours with the department": "与院系确认每周工时",
+  "Count every on-campus job toward the 20 hours": "把每份校内工作都计入 20 小时",
+  "Keep a copy of your appointment letter": "保留一份聘用信",
+  "USCIS must receive your I-765 inside the filing window, or you forfeit post-completion OPT.":
+    "USCIS 必须在申请窗口内收到你的 I-765，否则你将失去毕业后 OPT。",
+  "Request the OPT recommendation from your DSO": "请 DSO 出具 OPT 推荐",
+  "Gather photos, your I-94 and the filing fee": "准备照片、I-94 和申请费",
+  "File on the first day of the window": "在窗口开启的第一天递交",
+  "The OPT workshop explains the I-765 timeline, and skipping it can delay your filing and cost you OPT.":
+    "OPT 讲座会说明 I-765 的时间安排，不参加可能耽误递交，甚至失去 OPT。",
+  "Put the workshop on your calendar": "把讲座加入日历",
+  "Bring your I-20 and your questions": "带上 I-20 和你的问题",
+  "Ask about the I-765 filing window": "询问 I-765 的申请窗口",
+  "Finish the application essay": "完成申请文书",
+  "Request the faculty recommendation letter": "请教授写推荐信",
+  "Upload your transcript and submit before the cutoff time": "上传成绩单，并在截止时间前提交",
+  "Your DSO can only extend your I-20 before its program end date; once that date passes, you are out of status.":
+    "DSO 只能在 I-20 的项目结束日期之前为你延期；过了这一天，你就失去合法身份。",
+  "Ask your DSO for a program extension": "向 DSO 申请项目延期",
+  "Get a letter from your adviser explaining why you need more time": "请顾问写信说明你为什么需要更多时间",
+  "Show funding for the extra time": "提供延长期间的资金证明",
+
   // Derived deadlines (rule engine)
   "Last day to file for OPT": "OPT 最后申请日",
   "USCIS must receive your I-765 within 60 days after your program end date, or you lose OPT.":
@@ -1345,6 +1405,8 @@ const GREETING = { morning: "早上好", afternoon: "下午好", evening: "晚�
 const STATUS_WORD = { Ready: "就绪", "Needs attention": "需要关注", "Action needed": "需要处理", "Expires soon": "即将到期", "Needs action": "需要处理", "Not needed yet": "暂不需要" };
 
 export const PATTERNS = [
+  [/^Miss this deadline and you lose the (?:(\$[\d,.]+) award|scholarship), which you can receive without FAFSA as an F-1 student\.$/,
+    (m) => `错过这个截止日期，你将失去${m[1] ? ` ${m[1]} 的奖金` : "这项奖学金"}；F-1 学生无需 FAFSA 也可以获得。`],
   // The note on an Inbox card. The email's own words stay as written.
   [/^Check this date: the email counts it as "(.+)"\.$/, (m) => `请核对日期：邮件中的写法是“${m[1]}”。`],
   [/^Check this date: "(.+)" is counted from today, ([^"]+)\.$/, (m) => `请核对日期：“${m[1]}”是从今天（${zhDate(m[2])}）算起的。`],

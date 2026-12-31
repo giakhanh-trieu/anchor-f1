@@ -348,6 +348,8 @@ const VIEW_FRESH = { href: "#today", act: "view-fresh", label: "View on Today" }
 /* ---------- shared bits ---------- */
 function sourceChip(src, item) {
   const s = src || (item?.ruleId && RULE_BY_ID[item.ruleId]?.source) || null;
+  // A saved parking fee or housing form has no source but the email, and no DSO decides it.
+  if (!s && item?.origin === "agent" && item.category !== "immigration" && !item.ruleId) return `<span class="src">${icon("file", 13)}From the email</span>`;
   if (!s) return `<span class="src">${icon("info", 13)}Check with DSO</span>`;
   if (s.status === "verified" && s.url && s.url !== "#")
     return `<a class="src src-verified" href="${esc(s.url)}" target="_blank" rel="noopener" title="${esc(s.label)}">${icon("shield", 13)}Verified source${icon("external", 12)}</a>`;
@@ -363,7 +365,7 @@ function sourceChip(src, item) {
   return `<span class="src src-demo" title="${esc(s.label || "")}">Demo data</span>`;
 }
 const riskPill = (r) => `<span class="pill risk-${r}">${r === "overdue" ? "Overdue" : r[0].toUpperCase() + r.slice(1)}</span>`;
-const catPill = (c) => `<span class="pill cat cat-${esc(c)}">${esc(c ? c[0].toUpperCase() + c.slice(1) : "Other")}</span>`;
+const catPill = (c) => `<span class="pill cat cat-${esc(c || "other")}">${esc(c ? c[0].toUpperCase() + c.slice(1) : "Other")}</span>`;
 function stepsBlock(steps) {
   if (!steps?.length) return "";
   return `<details class="steps"><summary>${icon("chevron", 12)}${steps.length} step${steps.length > 1 ? "s" : ""}</summary><ol class="steplist">${steps
@@ -707,6 +709,8 @@ function resultCard(found, idx, timeline) {
   if (act) notes.why = notes.why.replace(SET_DATE_NOTE, "").replace(REPLACED_NOTE, "").trim();
   // "Check this date: …" gets its own line, which the Chinese interface translates.
   const [, why = "", note = ""] = /^([\s\S]*?)\s*(Check this date: [\s\S]*)?$/.exec(notes.why) || [];
+  // The model's own words stay as written; the browser extractor's explanations have Chinese entries.
+  const asWritten = (state.lastRecorded || state.engine === "qoder") && !found.counted ? " data-i18n-skip" : "";
   return `
   <article class="item r-${r}">
     <div class="datebox">${valid ? `<div class="m">${MONTHS[parseDate(it.date).getUTCMonth()]}</div><div class="d">${parseDate(it.date).getUTCDate()}</div>` : `<div class="m">TBD</div><div class="d">·</div>`}</div>
@@ -714,9 +718,9 @@ function resultCard(found, idx, timeline) {
       <div class="item-title">${txt(it.title)}</div>
       <div class="item-meta"><span class="when">${it.counted ? "Date not known" : when(it.date)}</span>${it.counted ? `<span class="when" data-i18n-skip>${esc(it.counted)}</span>` : ""}${riskPill(r)}${catPill(it.category)}</div>
       ${act}
-      ${why ? `<p class="item-why">${txt(why)}</p>` : ""}
+      ${why ? `<p class="item-why"${asWritten}>${txt(why)}</p>` : ""}
       ${note ? `<p class="item-check term-skip">${txt(note)}</p>` : ""}
-      ${it.steps?.length ? `<ol class="steplist">${it.steps.map((s) => `<li>${txt(s)}</li>`).join("")}</ol>` : ""}
+      ${it.steps?.length ? `<ol class="steplist"${asWritten}>${it.steps.map((s) => `<li>${txt(s)}</li>`).join("")}</ol>` : ""}
       ${prov}
       <div class="item-foot">${inboxSource(it, Boolean(prov))}${checked ? `<span class="src src-checked" title="The rule engine read the same date from this email or your profile">${icon("check", 13)}Date checked</span>` : ""}${it.ruleId && RULE_BY_ID[it.ruleId] ? `<span class="faint" style="font-size:12px">Rule: ${esc(RULE_BY_ID[it.ruleId].title)}</span>` : ""}</div>
     </div>
@@ -1409,7 +1413,7 @@ function exportICS() {
       `DTEND;VALUE=DATE:${addDays(it.date, 1).replace(/-/g, "")}`,
       `SUMMARY:${escI(it.title)}`,
       `DESCRIPTION:${escI(desc)}`,
-      `CATEGORIES:${escI(it.category)}`,
+      `CATEGORIES:${escI(it.category || "other")}`,
       "BEGIN:VALARM",
       "TRIGGER:-P2D",
       "ACTION:DISPLAY",

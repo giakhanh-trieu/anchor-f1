@@ -397,7 +397,7 @@ function normalizeItems(rawItems, rulesById) {
       ? rawCategory
       : rule && CATEGORIES.has(rule.category)
         ? rule.category
-        : "immigration";
+        : undefined;
 
     const rawSeverity = String(raw.severity || "").trim().toLowerCase();
     const severity =
@@ -421,7 +421,7 @@ function normalizeItems(rawItems, rulesById) {
 
     item.why =
       String(raw.why || "").trim() ||
-      (rule ? rule.summary : "This deadline matters for your F-1 status.");
+      (rule ? rule.summary : "Missing this deadline can create a status or financial problem.");
     item.steps = Array.isArray(raw.steps)
       ? raw.steps
           .filter((step) => typeof step === "string" || typeof step === "number")

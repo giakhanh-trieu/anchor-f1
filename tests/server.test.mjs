@@ -657,6 +657,13 @@ test("server: a SEVIS address item is dropped when the email mentions no move, e
   assert.deepEqual(r.items.map((i) => i.title), ["Spring registration opens"]);
 });
 
+test("server: a live item with no category and no reason gets neutral words, not a claim about status", async () => {
+  reply({ items: [{ title: "Return the housing form", date: "2027-01-12", category: "housing", severity: "medium" }], trace: [] });
+  const { items } = await (await post("/api/agent", { text: "Return the signed housing form by January 12, 2027.", today: "2026-12-08" })).json();
+  assert.equal(items[0].category, undefined);
+  assert.equal(items[0].why, "Missing this deadline can create a status or financial problem.");
+});
+
 test("server: a correct live answer to the international office email passes the guard unchanged", async () => {
   const items = [
     { title: "Update your address so SEVIS is current", date: "2026-12-12", category: "immigration", severity: "critical", ruleId: "sevis-address" },

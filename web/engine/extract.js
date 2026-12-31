@@ -27,52 +27,110 @@ const EITHER_WAY = /\b(since|as of|effective|last|previous|moving|moves|move)\b/
 const DEADLINE_CUE = /\b(?:by|before|due(?: on| by)?|until|no later than|deadline(?: is)?)\s*(?:on\s*)?$/i;
 const NEAR_PAST_DAYS = 183;
 
+// Phrases whose words name another subject elsewhere: "office hours" is no work schedule, "drop off" drops no class.
+const MISLEADING = new RegExp(
+  [
+    "\\b(?:office|business|opening|library|visiting|closing|quiet|store|desk|gym) hours\\b",
+    "\\b(?:within|in|inside|next|last|least|than|first|for)(?: the)?(?: next| last)? (?:\\d+|an?|[a-z]+(?:-[a-z]+)?)[- ](?:business )?hours?\\b(?! (?:a|per|each) (?:week|day))",
+    "\\b\\d+[- ](?:business )?hours? (?:before|after|from|ahead|prior|notice|of community)\\b",
+    "\\bopt(?:ing)?[ -](?:out|in)\\b",
+    "\\bcredit (?:cards?|scores?|reports?|unions?|limits?|history|checks?|lines?)\\b|\\b(?:store|statement|account|tax|print|meal(?: plan)?|dining) credits?\\b",
+    "\\bdrop(?:s|ped|ping)?(?: (?:it|them|(?:the|your|this|an?) \\w+))? off\\b|\\bdrop(?:ped)?[ -](?:by|in|box)\\b",
+    "\\bfirst[- ]class\\b|\\bclass of \\d+|\\bclass[- ]action\\b|\\bof course\\b",
+    "\\bgraduate students?\\b",
+    "\\b(?:sales|property|hotel) tax(?:es)?\\b",
+    "\\b(?:medical|physical|eye|dental) exams?\\b",
+    "\\bvisa (?:cards?|debit|gift)\\b",
+    "\\bcard readers?\\b|\\binterlibrary loans?\\b",
+    "\\b(?:storage|housing|apartment|rental) units?\\b|\\b(?:the|your|this) unit\\b",
+    "\\b(?:open|benefits?|plan|insurance|new[- ]hire) enrollment\\b|\\bhires? complete enrollment\\b",
+    "\\benroll(?:ed|ment)? in (?:auto-?pay|direct deposit|benefits?|coverage|(?:the|a|an|your) (?:\\w+ )?plan|health|insurance|medi-?cal|medicare)\\b",
+    "\\boffers? of (?:admission|housing|a room)\\b",
+    "\\bregist(?:er|ered|ration)(?: (?:your|the|a|for|for the|for an?|for our))?(?: \\w+)? (?:cars?|vehicles?|bikes?|bicycles?|events?|orientation|workshops?|webinars?|conferences?|fairs?|sessions?|tours?|mail)\\b|\\b(?:vehicle|car|bike|event|voter) registration\\b",
+  ].join("|"),
+  "gi",
+);
+const subjectOf = (sentence) => sentence.replace(MISLEADING, " ");
+
+// Someone moves home. "We moved the meeting" and "move your car" report no new address.
+const MOVES =
+  /\b(?:you|i|we|they|students?)(?:'ve| have)?(?: recently| just)? moved?\b(?! (?:your|the|it|that|this|any|out|in)\b)|\bmov(?:e|ed|ing) (?:in)?to (?:an?|another|your|the)(?: new| different)? (?:apartment|address|place|room|home|house|dorm|city|state)\b|\b(?:of|the) mov(?:e|ing)\b(?![- ](?:out|in)\b)/i;
+
 const CATEGORY_TERMS = {
   immigration: [
-    [/\bi-20\b/i, 3], [/\bsevis\b/i, 3], [/\btravel\b/i, 3], [/\bflights?\b/i, 3],
-    [/\bsignatures?\b/i, 3], [/\baddress(?:es)?\b/i, 3], [/\bmoved?\b/i, 3], [/\bmoving\b/i, 3],
-    [/\bapartments?\b/i, 2], [/\bdso\b/i, 3], [/\bvisas?\b/i, 3], [/\bstatus\b/i, 2],
-    [/\bre-?entry\b/i, 3], [/\bi-94\b/i, 3], [/\bpassports?\b/i, 2], [/\bwinter break\b/i, 2],
+    [/\bi-20\b/i, 3], [/\bsevis\b/i, 3], [/\btravel\b(?! (?:grants?|awards?)\b)/i, 3], [/\bflights?\b/i, 3],
+    [/\b(?:travel|i-20|dso) signatures?\b|\bsignatures?\b(?=.*\b(?:valid|trip|flight|travel|leave|depart\w*)\b)/i, 3],
+    [/\b(?:new|change of|changed?|update|updated?|updating|report|home|local) (?:(?:your|their|my|the|a|any|new|home|local) )*address(?:es)?\b|\baddress (?:change|report|update)/i, 3],
+    [MOVES, 3],
+    [/\bdso\b/i, 3], [/\b(?:visas?|visado)\b/i, 3], [/\b(?:f-?1|immigration|visa|student|legal|lawful|nonimmigrant) status\b|\b(?:out of|maintain\w*|change of) status\b/i, 2],
+    [/\bre-?entry\b/i, 3], [/\bi-94\b/i, 3], [/\bpassports?\b|\bpasaporte\b/i, 2], [/\b(?:uscis|biometrics)\b/i, 3],
+    [/hộ chiếu|thị thực|护照|签证/i, 3],
   ],
   tax: [
     [/\btax(?:es)?\b/i, 3], [/\b8843\b/i, 4], [/\b1040(?:-nr)?\b/i, 4], [/\birs\b/i, 3],
-    [/\bw-?2\b/i, 3], [/\b1042-s\b/i, 4], [/\bwithholding\b/i, 3],
+    [/\bw-?2\b/i, 3], [/\b1042-s\b/i, 4], [/\b1098-t\b/i, 3], [/\bwithholding\b(?! (?:your|the|an?)\b)/i, 3], [/\bimpuestos\b|thuế|报税|税表|税款/i, 3],
   ],
   money: [
     [/\bpayments?\b/i, 3], [/\bloans?\b/i, 3], [/\btuition\b/i, 3], [/\bstipends?\b/i, 3],
     [/\bpaychecks?\b/i, 2], [/\bsalary\b/i, 2], [/\bbills?\b/i, 2], [/\binvoices?\b/i, 2],
-    [/\brent\b/i, 2], [/\bautopay\b/i, 2], [/\brefunds?\b/i, 2],
+    [/\brent\b/i, 2], [/\bautopay\b/i, 2], [/\brefunds?\b/i, 2], [/\bdeposits?\b/i, 2], [/\bdues\b/i, 2],
+    [/\b(?:an?|the|your|\w+ing|library|late) fines?\b(?! print)/i, 2], [/\bow(?:e|ed|es|ing)\b/i, 1], [/\bbalance\b/i, 1],
+    [/\bfees?\b/i, 1], [/\b(?:pay|pays|paid|payable|paying)\b(?! (?:stubs?|rates?|grade|periods?|raise)\b)/i, 1],
+    [/\b(?:pague|pagar|pago|renta|alquiler|factura|multa|dep[oó]sito)\b/i, 3],
+    [/học phí|tiền (?:thuê|phạt|cọc)|thanh toán|hóa đơn|lệ phí|(?:trả|đóng) tiền|学费|房租|租金|账单|付款|缴费|缴纳|支付|罚款|押金|费用/i, 3],
   ],
   scholarship: [
-    [/\bscholarships?\b/i, 4], [/\bfellowships?\b/i, 3], [/\bgrants?\b/i, 3], [/\bawards?\b/i, 3],
-    [/\bapplications?\b/i, 2], [/\bessays?\b/i, 2], [/\brecommend\w*/i, 2], [/\bfinalists?\b/i, 3],
-    [/\bdeadlines?\b/i, 1],
+    [/\bscholarships?\b/i, 4], [/\bfellowships?\b/i, 3], [/\bgrants?\b(?! (?:you|the|an?|us|access|permission)\b)/i, 3], [/\bawards?\b/i, 3],
+    [/\bfinalists?\b/i, 3], [/\bbecas?\b|học bổng|奖学金/i, 4],
   ],
   academic: [
-    [/\bunits?\b/i, 2], [/\benroll\w*/i, 2], [/\benrollment\b/i, 2], [/\badd\/drop\b/i, 3],
-    [/\bcourses?\b/i, 1], [/\bclasses\b/i, 1], [/\bsemester\b/i, 1], [/\bquarter\b/i, 1],
-    [/\bcredits?\b/i, 2], [/\bregistrar\b/i, 2], [/\btranscript\b/i, 1], [/\bgraduat\w*/i, 1],
+    [/\bunits\b|\b\d+[- ]unit\b|\bunit (?:load|minimum|requirement)s?\b/i, 2], [/\benroll\w*/i, 2], [/\badd\/drop\b/i, 3], [/\b(?:drop|dropping|withdraw|withdrawing|withdrawal)\b(?=.*\b(?:class|classes|courses?|semester|term)\b)/i, 2],
+    [/\bcourses?\b/i, 1], [/\bclass(?:es)?\b/i, 1], [/\bcredits\b|\bcredit (?:hours?|load)\b/i, 2], [/\bregist(?:er|ration)\b/i, 1], [/\bregistrar\b/i, 2],
+    [/\btranscripts?\b/i, 2], [/\bgraduat(?:e|es|ing|ion)\b/i, 1], [/\b(?:thesis|dissertation)\b/i, 2], [/\b(?:exams?|midterms?|finals)\b/i, 2],
+    [/\bgrades?\b/i, 1], [/\b(?:your|an?|declare|change) majors?\b(?! \w+ (?:in|to)\b)/i, 1], [/\bfull-time (?:student|status|course)\b|\breduced course load\b|\brcl\b/i, 3],
+    [/\b(?:clases|cursos?|matricularse|matric[uú]lese)\b|môn học|tín chỉ|bảng điểm|luận văn|选课|退课|学分|成绩单|论文|考试/i, 2],
   ],
   employment: [
     [/\binternships?\b/i, 3], [/\binterns?\b/i, 2], [/\bcpt\b/i, 4], [/\bopt\b/i, 3],
     [/\boptional practical training\b/i, 4], [/\bi-765\b/i, 4], [/\bjobs?\b/i, 2],
-    [/\boffers?\b/i, 2], [/\boffer letters?\b/i, 3], [/\bh-?1b\b/i, 4],
-    [/\bwork authorization\b/i, 3], [/\bstart date\b/i, 2], [/\bhours?\b/i, 1],
-    [/\bshifts?\b/i, 1], [/\bworkshops?\b/i, 1], [/\bemploy\w*/i, 2],
-    [/\b(?:teaching assistant|graduate student instructor|gsi|readers?(?:hip)?|tutors?|ta)\b/i, 3],
-    [/\bi-9\b/i, 3], [/\bappointments?\b/i, 1],
+    [/\bjob offers?\b/i, 3], [/\boffer letters?\b/i, 3], [/\bh-?1b\b/i, 4],
+    [/\bwork authorization\b/i, 3], [/\b(?:your|job) start date\b/i, 2], [/\b(?:work|night|weekend|extra|your) shifts?\b/i, 2],
+    [/\btimesheets?\b/i, 2], [/\bemploy\w*/i, 2], [/\b(?:teaching assistant|graduate student instructor|gsi)\b/i, 3], [/\bi-9\b/i, 3],
   ],
 };
+// These words belong to a scholarship only in a letter that names one: a housing application is no scholarship.
+const SCHOLARSHIP_LETTER = /\b(?:scholarships?|fellowships?|grants?|awards?)\b/i;
+const SCHOLARSHIP_WEAK = [[/(?<!\b(?:housing|dorm|visa|ead|opt|cpt|job|parking|insurance|rental|graduation) )\bapplications?\b/i, 2], [/\bessays?\b/i, 2], [/\brecommend\w*/i, 2], [/\bdeadlines?\b/i, 1]];
+
+// "The offer expires in ten days" is about work only in a letter that is.
+const WORK_LETTER = /\b(?:jobs?|intern(?:ship)?s?|employ\w*|positions?|salary|hired?|hiring|work authorization)\b/i;
+const WORK_WEAK = [[/\b(?:the|this|your|our|an?|signed) offers?\b/i, 2]];
+
+// Units, enrollment and dropping classes: the full-time rule is about these, not about a transcript or an exam.
+const UNITS =
+  /\bunits\b|\b\d+[- ]unit\b|\bunit (?:load|minimum|requirement)s?\b|\bcredits\b|\bcredit (?:hours?|load)\b|\benroll\w*|\badd\/drop\b|\b(?:drop|dropping|withdraw|withdrawing|withdrawal)\b(?=.*\b(?:class|classes|courses?|semester|term)\b)|\bregist(?:er|ration) (?:for|in) (?:\w+ )?(?:classes|courses)\b|\bfull-time (?:student|status|course)\b|\breduced course load\b|\brcl\b|\b(?:matricularse|matric[uú]lese|inscr[ií]base)\b|môn học|tín chỉ|选课|退课|学分/i;
+const NOT_UNITS = /\bholds?\b|\benrollment (?:verification|certificate|agreement|form)/i;
+const aboutUnits = (sentence) => UNITS.test(sentence) && !NOT_UNITS.test(sentence);
 
 // On-campus academic jobs (TA, GSI, Reader, tutor) fall under the 20-hour rule.
 const ON_CAMPUS_ROLE = /\b(?:teaching assistant|graduate student instructor|gsi|reader(?:ship)?|tutor|ta)\b/i;
 const ON_CAMPUS_JOB = /\b(?:appointments?|positions?|jobs?|roles?|contracts?|hired|hire|hours|shifts?)\b/i;
 const isOnCampusJob = (sentence) => ON_CAMPUS_ROLE.test(sentence) && ON_CAMPUS_JOB.test(sentence);
+// The 20-hour limit is about how much someone works, not about a time that is given in hours.
+const WORK_HOURS = /^(?=.*\b(?:work(?:s|ed|ing)?|jobs?|employ\w*|on-campus|supervisor|shifts?)\b).*(?:\b\d+\+? hours?\b|\bhours? (?:a|per|each) week\b|\bweekly hours\b|\b(?:more|extra|fewer) (?:hours|shifts?)\b)/i;
 
 // Some keywords are too broad on their own: "expires" is about a passport only when a passport is named.
 const RULE_NEEDS = {
   "passport-validity": /\bpassports?\b/i,
   "stem-opt": /\b(?:stem|i-983|opt)\b/i,
+  "opt-30day-dso": /\b(?:opt|i-765|practical training)\b/i,
+  "opt-unemployment": /\bunemploy\w*|\blaid off\b/i,
+  "cpt-auth": /\b(?:cpt|interns?|internships?|offer letter)\b/i,
+  "unauthorized-work": /\b(?:self-employ\w*|self employment|freelanc\w*|etsy|side hustle|uber|doordash|gigs?|off[- ]campus|remote job|(?:own|small|your|start a) business)\b/i,
+  "on-campus-20": WORK_HOURS,
+  "full-time": { test: aboutUnits },
+  "sevis-address": /\baddress(?:es)?\b|\bmov(?:e|ed|ing)\b/i,
+  "i20-travel": /\b(?:travel|flights?|trips?|re-?entry|signatures?)\b/i,
 };
 
 // Filing-deadline rules: a workshop, an info session or a "software opens" date near the date is an event, not the
@@ -211,21 +269,28 @@ function resolveDate(date, sentence, today) {
 
 // "Tuition and enrollment fees must be paid by Jan 10" is a payment, even though enrollment words outscore it.
 const TUITION_PAYMENT = /\btuition\b[^.]*\b(?:pay|paid|payments?|due|fees?|bill(?:ed)?|balance)\b|\b(?:pay|paid|payments?|due|fees?|bill(?:ed)?|balance)\b[^.]*\btuition\b/i;
+// So is "Pay the enrollment deposit", but "Drop the course by Jan 10 to avoid a fee" is not.
+const FEE_DUE = /\b(?:pay|send)\b.*\b(?:fees?|deposit|balance|bill|fine)\b|\b(?:fees?|deposit|balance|bill|fine)\b.*\b(?:due|payable|paid|unpaid)\b|^pay\b/i;
+const DROPS = /\b(?:drop|withdraw from) (?:the|an?|your|this|any)\b/i;
 
-function classifySentence(sentence) {
-  let category = "academic";
+// No category when nothing in the sentence says what it is about: the card then explains itself in neutral words.
+function classifySentence(sentence, letter) {
+  const text = subjectOf(sentence);
+  let category;
   let best = 0;
   for (const [name, terms] of Object.entries(CATEGORY_TERMS)) {
     let score = 0;
-    for (const [pattern, weight] of terms) {
-      if (pattern.test(sentence)) score += weight;
+    const weak = name === "scholarship" && SCHOLARSHIP_LETTER.test(letter) ? SCHOLARSHIP_WEAK : name === "employment" && WORK_LETTER.test(letter) ? WORK_WEAK : [];
+    for (const [pattern, weight] of [...terms, ...weak]) {
+      if (pattern.test(text)) score += weight;
     }
+    if (name === "employment" && (isOnCampusJob(text) || WORK_HOURS.test(text))) score += 3;
     if (score > best) {
       best = score;
       category = name;
     }
   }
-  if (category === "academic" && TUITION_PAYMENT.test(sentence)) return "money";
+  if (category === "academic" && (TUITION_PAYMENT.test(sentence) || (FEE_DUE.test(sentence) && !DROPS.test(text)))) return "money";
   return category;
 }
 
@@ -335,7 +400,8 @@ function keywordHit(text, keyword) {
   return false;
 }
 
-function matchRule(sentence, category) {
+function matchRule(original, category) {
+  const sentence = subjectOf(original);
   if (category === "employment" && isOnCampusJob(sentence) && RULE_BY_ID["on-campus-20"]) return RULE_BY_ID["on-campus-20"];
   let best = null;
   let bestScore = 0;
@@ -400,16 +466,16 @@ function roleFor(context, sentence, doc) {
   const lower = sentence.toLowerCase();
   if (
     /\b(moved|moves|moving|move|relocat\w*|new address|new apartment|lease)\b/.test(context) &&
-    /\b(address|apartment|move|moved|moving|relocat\w*|lease|sevis|dso)\b/.test(lower)
+    (MOVES.test(lower) || /\brelocat\w*|\bnew (?:address|apartment)\b|\blease (?:starts|begins)\b/.test(lower))
   ) {
     return "move";
   }
   if (/\bsigned\b/.test(context) && (/\bi-20\b/i.test(sentence) || doc.signature)) return "signature";
-  if (/\b(travel|flight|trip|re-?entr\w*|winter break)\b/.test(context)) return "travel";
+  if (/\b(travel|flight|trip|re-?entr\w*)\b/.test(context)) return "travel";
   if (/\b(start date|starts?|begins?|first day)\b/.test(context) && (doc.internship || doc.cpt)) {
     return "start";
   }
-  if (/\b(?:offer letter|(?:the|your|this|our) offer)\b/.test(context) && /\b(sign|return|accept|due|by)\b/.test(context)) return "offer";
+  if ((/\boffer letter\b/.test(context) || (doc.work && /\b(?:the|your|this|our) offer\b/.test(context))) && /\b(sign|return|accept|due|by)\b/.test(context)) return "offer";
   return null;
 }
 
@@ -475,7 +541,7 @@ function titleFor(mention, ctx) {
   if (mention.action) return mention.action;
   if (mention.role === "offer") return "Sign and return the offer letter";
 
-  const title = categoryTitle(mention, ctx, lower);
+  const title = categoryTitle(mention, ctx, subjectOf(lower));
   if (!GENERIC_TITLES.has(title)) return title;
   return mention.described || TERM_TITLES.find(([pattern]) => pattern.test(lower))?.[1] || title;
 }
@@ -497,6 +563,8 @@ const TERM_TITLES = [
   [/\btuition\b/, "Tuition payment due"],
 ];
 
+const OPT = /\bi-765\b|\bopt\b|optional practical training/;
+
 function categoryTitle(mention, ctx, lower) {
   const award = ctx.awardName ? `${ctx.awardName} ` : "";
 
@@ -508,8 +576,8 @@ function categoryTitle(mention, ctx, lower) {
   }
 
   if (mention.category === "employment") {
-    if (/\bworkshop\b/.test(lower)) return "OPT workshop";
-    const opt = /\bi-765\b|\bopt\b|optional practical training/.test(lower);
+    const opt = OPT.test(lower);
+    if (opt && /\bworkshop\b/.test(lower)) return "OPT workshop";
     if (opt && OPT_OPENS.test(lower)) return "OPT filing window opens";
     if (opt && /\bstem\b/.test(lower)) return "STEM OPT extension due";
     if (/\bi-765\b/.test(lower) || (opt && OPT_APPLY.test(lower))) return "OPT application (Form I-765) due";
@@ -518,7 +586,7 @@ function categoryTitle(mention, ctx, lower) {
       return CPT_APPLY.test(lower) ? "CPT application due" : "CPT authorization deadline";
     }
     if (/\bh-?1b\b/.test(lower) && /\bregister/.test(lower)) return "H-1B registration deadline";
-    if (/\b(hours|shift)\b/.test(lower)) return "On-campus hours limit";
+    if (WORK_HOURS.test(lower)) return "On-campus hours limit";
     return "Employment deadline";
   }
 
@@ -540,13 +608,13 @@ function categoryTitle(mention, ctx, lower) {
   }
 
   if (mention.category === "academic") {
-    if (/\b(units?|credits?|enroll)/.test(lower)) return "Keep full-time enrollment";
-    if (/\b(drop|withdraw)/.test(lower)) return "Add/drop deadline";
+    if (aboutUnits(lower) && /\b(units?|credits?|enroll)/.test(lower)) return "Keep full-time enrollment";
+    if (aboutUnits(lower) && /\b(drop|withdraw)/.test(lower)) return "Add/drop deadline";
     return "Academic deadline";
   }
 
   if (mention.category === "immigration") {
-    if (/\b(address|apartment|moved)\b/.test(lower)) return "Report new address to DSO";
+    if (/\b(address|moved)\b/.test(lower)) return "Report new address to DSO";
     if (/\btravel\b|\bflight\b|\btrip\b/.test(lower)) return "Confirm I-20 travel signature";
     if (I20_SIGNATURE.test(lower)) return "Get your I-20 travel signature";
     if (/\bsevis\b/.test(lower)) return "SEVIS report";
@@ -566,12 +634,14 @@ function severityFor(mention, amount) {
   // A job that starts is not itself a violation; going over 20 hours is.
   if (mention.rule?.id === "on-campus-20" && !/\b(hours|shifts?)\b/i.test(mention.sentence)) return "high";
   if (mention.rule) return mention.rule.severity;
-  if (mention.category === "money" || mention.category === "tax") return "high";
-  return "high";
+  return mention.category ? "high" : "medium";
 }
 
+const NOT_PAID = /\brefunds?\b|\b(?:return|claim|release)\w*\b.*\bdeposits?\b|\bdeposit claims?\b|\bdevolver\b|\b(?:dispute|object|objection|appeal|contest|increases?|goes up)\b/;
+const SCHOOL_BILL = /\b(?:tuition|enroll\w*|registration|classes|courses|student account|bursar)\b|học phí|学费/i;
+
 function planFor(mention, amount) {
-  const lower = mention.sentence.toLowerCase();
+  const lower = subjectOf(mention.sentence.toLowerCase());
 
   if (mention.role === "offer") {
     return {
@@ -628,7 +698,7 @@ function planFor(mention, amount) {
   }
 
   if (mention.category === "employment") {
-    if (/\bworkshop\b/.test(lower)) {
+    if (OPT.test(lower) && /\bworkshop\b/.test(lower)) {
       return {
         why: "The OPT workshop explains the I-765 timeline, and skipping it can delay your filing and cost you OPT.",
         steps: [
@@ -648,7 +718,7 @@ function planFor(mention, amount) {
         ],
       };
     }
-    if (/\b(hours|shift)\b/.test(lower)) {
+    if (WORK_HOURS.test(lower)) {
       return {
         why: "Working more than 20 hours a week while school is in session violates F-1 status.",
         steps: [
@@ -684,9 +754,23 @@ function planFor(mention, amount) {
     };
   }
 
-  if (mention.category === "money") {
+  if (mention.category === "money" && /\b(?:stipend|paycheck|salary)\b/.test(lower) && !/\b(?:pay|due|owe|repay|return)\b/.test(lower)) {
     return {
-      why: "A late payment adds fees and can block enrollment, which is what keeps your F-1 status valid.",
+      why: "This is money coming to you, so check that it arrives on time.",
+      steps: [
+        "Check that the payment reached your account",
+        "Contact the office that pays it if it is late",
+        "Keep the payment record",
+      ],
+    };
+  }
+
+  // A refund is claimed and a rent increase is contested, not paid: they get the neutral text below.
+  if (mention.category === "money" && !NOT_PAID.test(lower)) {
+    return {
+      why: SCHOOL_BILL.test(lower)
+        ? "A late payment adds fees and can block enrollment, which is what keeps your F-1 status valid."
+        : "Paying late can add fees or end what the payment covers.",
       steps: [
         "Check the amount and due date in the portal",
         "Schedule the payment at least three business days early",
@@ -717,6 +801,17 @@ function planFor(mention, amount) {
     };
   }
 
+  if (mention.category === "academic" && !aboutUnits(lower)) {
+    return {
+      why: "Missing this date can hold up your classes or your degree.",
+      steps: [
+        "Check what the registrar or your department needs",
+        "Finish it a few days early",
+        "Save the confirmation",
+      ],
+    };
+  }
+
   if (mention.category === "academic") {
     return {
       why: "Dropping below the required units without DSO approval breaks your F-1 status.",
@@ -732,7 +827,7 @@ function planFor(mention, amount) {
     why: "Missing this deadline can create a status or financial problem.",
     steps: [
       "Confirm the exact deadline",
-      "Ask your DSO if it affects your status",
+      mention.category === "immigration" ? "Ask your DSO if it affects your status" : "Ask the sender if anything is unclear",
       "Complete the task and save proof",
     ],
   };
@@ -968,7 +1063,7 @@ function fromTodayItems(input, sentences, relatives, ctx, today, letter) {
   for (const sentence of sentences.map((line) => line.replace(/\s+/g, " "))) {
     const done = relatives.filter((relative) => relative.sentence.replace(/\s+/g, " ") === sentence).map(({ rel }) => rel);
     const { windows, elsewhere } = relativeDeadlines(sentence, today);
-    const category = classifySentence(sentence);
+    const category = classifySentence(sentence, input);
     // The 10-day address rule counts from the move, never from today.
     const matched = matchRule(sentence, category);
     const rule = matched?.id === "sevis-address" ? null : matched;
@@ -1009,6 +1104,7 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
     internship: /\bintern(?:ship)?s?\b/i.test(input),
     cpt: /\bcpt\b/i.test(input),
     signature: /\b(i-20|signatures?)\b/i.test(input),
+    work: WORK_LETTER.test(input),
   };
   const ctx = {
     awardName: extractAwardName(input),
@@ -1022,7 +1118,7 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
     const dates = findDates(sentence, letter);
     const rels = findRelatives(sentence);
     if (!dates.length && !rels.length) continue;
-    const category = classifySentence(sentence);
+    const category = classifySentence(sentence, input);
     const rule = matchRule(sentence, category);
     const amount = extractSentenceAmount(sentence);
     const anchorDates = new Map();
@@ -1211,7 +1307,7 @@ const titleWordsOf = (title) =>
 // and it is equal, or (with neither) the titles share at least two words and half of the shorter one. A different
 // form or a different amount on the same day is a different obligation.
 function sameObligation(a, b) {
-  if (a.date !== b.date || !a.category || a.category !== b.category) return false;
+  if (a.date !== b.date || (a.category || "") !== (b.category || "")) return false;
   const formsA = formsIn(a.title);
   const formsB = formsIn(b.title);
   if (formsA.size && formsB.size) return [...formsA].some((f) => formsB.has(f));

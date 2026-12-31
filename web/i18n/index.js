@@ -8,7 +8,7 @@ const ATTRS = ["placeholder", "aria-label", "title"];
 const SKIP = [
   "script", "style", "code", "pre", "kbd", "svg", "blockquote",
   ".ask-text", ".money-summary", ".money-actions", ".ai-text",
-  "#results .item-title", "#results .item-why", "#results .steplist", "#results .evidence",
+  "#results .item-title", "#results .evidence",
   "#qlog .log-files",
   "[data-i18n-skip]",
 ].join(",");
