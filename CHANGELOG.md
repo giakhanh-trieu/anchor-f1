@@ -248,4 +248,14 @@ Tests: 235, all passing (`npm test`).
   or who must act, the card says "Check this date". Before, a list of request words decided, so "Respond 30 days after
   service" was lost. The browser extractor now reads "within 10 days" and "by Friday" the same way.
 
-Tests: 258, all passing (`npm test`).
+- **Deadlines that depend on an event get a card.** "Appeal within 30 days after the decision" now shows a card with no
+  date and the email's own words, sorted last. Before, the browser named it only in the last trace line while the pop-up
+  said "No dated obligations found".
+- **Fewer deadlines lost, fewer notes.** "Pay the remaining $200 in a week" is no longer read as an amount, and "We can
+  confirm your seat with a deposit within 5 days" is no longer the sender's own time. "By the 15th", "no later than noon
+  Thursday" and Spanish, Vietnamese and Chinese wording are read too. "Check this date" shows only when the start date
+  or the person who must act isn't confirmed.
+- **The results say what Anchor can't promise:** it can miss a deadline, so the letter itself is the authority.
+- **Source quote.** A card quotes its own sentence before another line that shares words with its title.
+
+Tests: 265, all passing (`npm test`).

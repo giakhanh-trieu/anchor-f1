@@ -1237,7 +1237,7 @@ async function crossCheckDates(items, text, today) {
     // "Within 1-2 weeks" is due at its shorter end; an item the model put at the longer one moves there.
     const range = fits.length ? null : windows.find((w) => item.date > w.to && item.date <= w.longest);
     if (range) redate(item, range.to);
-    const [best] = [range, ...fits].filter(Boolean).sort((a, b) => b.sure - a.sure);
+    const [best] = [range, ...fits].filter(Boolean).sort((a, b) => (b.due === item.date) - (a.due === item.date) || b.sure - a.sure);
     if (best && !best.sure) addNote(item, best.wording);
     return Boolean(best);
   };

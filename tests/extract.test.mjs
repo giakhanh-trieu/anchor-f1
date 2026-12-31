@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { SAMPLES } from "../web/data/persona.js";
-import { extractOffline } from "../web/engine/extract.js";
-import { LETTERS, EVENTS, UNUSUAL, NOT_YOURS } from "./fixtures/deadline-wording.mjs";
+import { addAllPlan, extractOffline, resultStatus, retraceForShown, uniqueShown } from "../web/engine/extract.js";
+import { LETTERS, EVENTS, UNUSUAL, NOT_YOURS, LABELED, AIMED } from "./fixtures/deadline-wording.mjs";
 
 const TODAY = "2026-12-04";
 
@@ -240,9 +240,10 @@ test("relative: a program end date written in the sentence wins over the profile
 });
 
 test("relative: an unknown anchor never invents a date and never throws", () => {
-  assert.deepEqual(itemsOf("Get your I-20 travel signature at least two weeks before you leave.", { plannedTrip: "" }), []);
-  assert.deepEqual(itemsOf("You must apply for OPT within 60 days after your program end date.", { programEnd: "" }), []);
-  assert.deepEqual(itemsOf("Apply within 60 days of your arrival.", { programEnd: "", plannedTrip: "" }), []);
+  const undated = (text, profile) => itemsOf(text, profile).map((i) => [i.date, i.counted]);
+  assert.deepEqual(undated("Get your I-20 travel signature at least two weeks before you leave.", { plannedTrip: "" }), [[null, "at least two weeks before you leave"]]);
+  assert.deepEqual(undated("You must apply for OPT within 60 days after your program end date.", { programEnd: "" }), [[null, "within 60 days after your program end date"]]);
+  assert.deepEqual(undated("Apply within 60 days of your arrival.", { programEnd: "", plannedTrip: "" }), [[null, "within 60 days of your arrival"]]);
   assert.doesNotThrow(() => extractOffline("two weeks before you leave", { today: D, plannedTrip: "not a date", programEnd: null }));
 });
 
@@ -274,8 +275,10 @@ test("relative: 'up to 90 days before your program end date' is the OPT window o
   assert.deepEqual(items.map((i) => [i.date, i.title]), [["2027-02-13", "OPT filing window opens"]]);
 });
 
-test("relative: a sentence with no task in it is not a deadline", () => {
-  assert.deepEqual(itemsOf("We moved the meeting to 3 days after graduation.", { programEnd: "2027-05-14" }), []);
+test("relative: a sentence with no task in it gets no date from the profile", () => {
+  assert.deepEqual(itemsOf("We moved the meeting to 3 days after graduation.", { programEnd: "2027-05-14" }).map((i) => i.date), [null]);
+  const both = itemsOf("Return the form within 10 days, and leave the U.S. within 60 days after your program end date.", { programEnd: "2027-05-14" });
+  assert.deepEqual(both.map((i) => i.date), ["2026-12-18", "2027-07-13"], "one deadline in a sentence never hides the other");
 });
 
 test("relative: leaving the U.S. after the program ends is the 60-day grace period", () => {
@@ -300,18 +303,61 @@ test("relative: the email's own 'two weeks before your trip' replaces the engine
   assert.deepEqual(travel.map((i) => i.date), ["2027-03-09"], JSON.stringify(items.map((i) => [i.date, i.title])));
 });
 
-// The browser reads the same letters as the server's date check. A time counted from today gets a card; one counted
-// from an event the text gives no date for can't, so the last trace line names it.
-test("letters with relative deadlines: a card, a card with a note, or a line that names the wording", () => {
-  const wrong = [];
-  for (const [text, date, want] of [...LETTERS, ...EVENTS, ...UNUSUAL, ...NOT_YOURS]) {
-    const { items, trace } = extractOffline(text, { today: "2026-12-29" });
-    const card = items.find((item) => (want === "none" ? item.date > "2026-12-29" : item.date === date));
-    const got = card ? (/Check this date: the email counts it as "/.test(card.why) ? "note" : "exact") : /counts from a date it doesn't give: "/.test(trace[4]) ? "event" : "none";
-    if (got !== want && !(want === "extra" && got !== "exact")) wrong.push([text, `want ${want} ${date}`, `got ${got} ${items.map((item) => item.date).join()}`]);
-  }
-  assert.deepEqual(wrong, []);
+// The browser reads the same letters as the server's date check. A time counted from today gets a dated card; one
+// counted from a date the text doesn't give gets a card with no date and the email's wording.
+const NOTE = /Check this date: the email counts it as "/;
+const cardFor = (text, date, want, browser) => {
+  const { items } = extractOffline(text, { today: "2026-12-29" });
+  const undated = items.find((item) => item.date === null && item.counted && NOTE.test(item.why));
+  if (want === "event" && !browser) return undated ? "event" : `no card for the event, ${items.map((item) => item.date)}`;
+  const card = items.find((item) => (want === "none" ? item.date === null || item.date > "2026-12-29" : item.date === (browser || date)));
+  if (want === "event") return card ? "event" : "none";
+  if (want === "extra") return items.every((item) => (item.date && item.date !== date) || NOTE.test(item.why)) ? "extra" : "exact";
+  return card ? (NOTE.test(card.why) ? "note" : "exact") : "none";
+};
+const misread = (rows) =>
+  rows.map(([text, date, want, { browser } = {}]) => [text, want, cardFor(text, date, want, browser)]).filter(([, want, got]) => want !== got);
+
+test("letters with relative deadlines: a dated card, a card with a note, or a card with no date", () => {
+  assert.deepEqual(misread([...LETTERS, ...EVENTS, ...UNUSUAL, ...NOT_YOURS]), []);
   const [address] = extractOffline("You must report a new address to SEVIS within 10 days.", { today: "2026-12-29" }).items;
   assert.equal(address.ruleId, undefined, "the 10-day address rule counts from the move, not from today");
   assert.match(address.why, /Check this date/);
+});
+
+test("every deadline in the two labeled sets gets a card", () => {
+  assert.deepEqual(misread([...LABELED, ...AIMED].map(([, ...row]) => row)), []);
+});
+
+test("a deadline with no known date comes last, keeps its wording and is never merged or added", () => {
+  const text = "Submit the form within 30 days after the decision. Submit the form within 60 days after the hearing. Return the form within 10 days.";
+  const { items, trace } = extractOffline(text, { today: "2026-12-29" });
+  assert.deepEqual(items.map((item) => [item.date, item.counted]), [
+    ["2027-01-08", undefined],
+    [null, "within 30 days after the decision"],
+    [null, "within 60 days after the hearing"],
+  ]);
+  assert.match(trace[1], /^Classified 1 dated obligation and 2 with no known date: /);
+  assert.deepEqual(retraceForShown(trace, items, "2026-12-29"), trace);
+  assert.equal(uniqueShown(items, []).length, 3);
+  assert.deepEqual(items.map((item, i) => resultStatus(item, i)), ["add", "invalid", "invalid"]);
+  assert.deepEqual(addAllPlan(items).add, [0]);
+  const job = extractOffline("Please file your CPT paperwork before your first day. The internship starts June 1, 2027.", { today: "2026-12-29", programEnd: "2027-05-14" });
+  assert.ok(job.items.every((item) => item.date), "the OPT card already answers a CPT deadline for a job after graduation");
+});
+
+test("one deadline gives one card, on its own day", () => {
+  const dates = (text) => extractOffline(text, { today: "2026-12-29" }).items.map((item) => item.date);
+  assert.deepEqual(dates("COBRA election: 60 days after coverage ends."), [null], "COBRA is not COB");
+  assert.deepEqual(dates("File the motion by the close of business on January 15, 2027."), ["2027-01-15"]);
+  assert.deepEqual(dates("Pay by 5 p.m. on the 10th."), ["2027-01-10"]);
+  assert.deepEqual(dates("Drop off the keys Friday by noon."), ["2027-01-01"]);
+  assert.deepEqual(dates("Envíe los papeles 10 días antes de la cita."), [null]);
+});
+
+test("written dates in Spanish, Vietnamese and Chinese are read", () => {
+  const dates = (text) => extractOffline(text, { today: "2026-12-29" }).items.map((item) => item.date);
+  for (const text of ["Entregue el formulario antes del 15 de enero.", "Hạn chót là ngày 15 tháng 1 năm 2027.", "Nộp đơn trước ngày 15/1/2027.", "请在2027年1月15日之前提交表格。"]) {
+    assert.deepEqual(dates(text), ["2027-01-15"], text);
+  }
 });

@@ -67,8 +67,8 @@ const overlap = (titleWords, sentence) => {
 
 /**
  * The sentence `found` came from. `shown` is the card as rendered (it may carry the timeline's title and date).
- * Order: a sentence that writes the item's date; else the best title-word overlap above a threshold; else the item's
- * evidence quote when that sentence appears verbatim in the text. Returns { sentence, start, end } with the date
+ * Order: a sentence that writes the item's date; else the item's evidence quote when that sentence appears verbatim in
+ * the text; else the best title-word overlap above a threshold. Returns { sentence, start, end } with the date
  * phrase at [start, end) (start = -1 when there is no date to mark), or null when nothing clears the bar.
  */
 export function sourceSentence(text, found, shown = found) {
@@ -89,16 +89,16 @@ export function sourceSentence(text, found, shown = found) {
     if (pick) return { sentence: pick.sentence, start: pick.start, end: pick.end };
   }
 
+  // The agent's own evidence quote, but only a sentence that really is in the pasted text.
+  const norm = (x) => x.replace(/\s+/g, " ").trim().toLowerCase();
+  const quoted = new Set(splitSentences(found.evidence || shown?.evidence).map(norm));
+  const own = sentences.find((sentence) => quoted.has(norm(sentence)));
+  if (own) return { sentence: own, start: -1, end: -1 };
+
   let pick = null;
   for (const sentence of titleWords.size ? sentences : []) {
     const score = overlap(titleWords, sentence);
     if (score >= MIN_OVERLAP && score / titleWords.size >= MIN_SHARE && (!pick || score > pick.score)) pick = { sentence, score };
   }
-  if (pick) return { sentence: pick.sentence, start: -1, end: -1 };
-
-  // Last, the agent's own evidence quote, but only a sentence that really is in the pasted text.
-  const norm = (x) => x.replace(/\s+/g, " ").trim().toLowerCase();
-  const quoted = new Set(splitSentences(found.evidence || shown?.evidence).map(norm));
-  const own = sentences.find((sentence) => quoted.has(norm(sentence)));
-  return own ? { sentence: own, start: -1, end: -1 } : null;
+  return pick ? { sentence: pick.sentence, start: -1, end: -1 } : null;
 }

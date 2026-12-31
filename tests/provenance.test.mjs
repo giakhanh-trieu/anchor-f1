@@ -97,3 +97,9 @@ test("provenance: the agent's evidence counts only when that sentence is really 
   // A paraphrase (as a live model might write) is not shown as if the email said it.
   assert.equal(sourceSentence(text, { ...derived, evidence: "The student moved recently and must report it." }), null);
 });
+
+test("provenance: the item's own sentence beats a line that shares more words with its title", () => {
+  const text = "Pay the housing deposit within 21 days. Within 30 days after the decision, appeal it.\nYour 21 days are for the deposit.";
+  const item = { title: "Housing deposit: 30 days after the decision", date: null, evidence: "Within 30 days after the decision, appeal it." };
+  assert.equal(sourceSentence("Housing deposit decision days: see below. " + text, item).sentence, item.evidence);
+});

@@ -7,7 +7,7 @@ import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from "no
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { LETTERS, EVENTS, UNUSUAL, NOT_YOURS } from "./fixtures/deadline-wording.mjs";
+import { LETTERS, EVENTS, UNUSUAL, NOT_YOURS, LABELED, AIMED } from "./fixtures/deadline-wording.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, "..");
@@ -317,8 +317,18 @@ test("server: a deadline stays without any of the usual request words, even with
   assert.deepEqual(await outcomes(UNUSUAL), []);
 });
 
-test("server: the sender's own time, a past fact and an amount give no deadline", async () => {
+test("server: the sender's own time, a past fact and a rate give no deadline", async () => {
   assert.deepEqual(await outcomes(NOT_YOURS), []);
+});
+
+const unlabeled = (rows) => rows.map(([, ...row]) => row);
+
+test("server: every deadline in 155 ordinary sentences stays, whatever its wording", async () => {
+  assert.deepEqual(await outcomes(unlabeled(LABELED)), []);
+});
+
+test("server: every deadline stays in sentences that name the sender, a past fact or an amount beside it", async () => {
+  assert.deepEqual(await outcomes(unlabeled(AIMED)), []);
 });
 
 // The model's items for one email that has no other deadline in it, read on December 29, 2026.
@@ -419,7 +429,7 @@ test("server: 'a few' and 'several' are due on the third, and a longer reading u
   }
 });
 
-test("server: 'you have 10 days to' is a deadline, and a stay or a holiday is not", async () => {
+test("server: 'you have 10 days to' is a deadline, and a stay or a holiday is only one to check", async () => {
   const kept = [
     "You have 10 days to return the signed housing form.",
     "You will have ten (10) days to return the signed housing form.",
@@ -429,8 +439,11 @@ test("server: 'you have 10 days to' is a deadline, and a stay or a holiday is no
     "You have 10 days\nReturn the signed housing form to the front desk",
   ];
   for (const text of kept) assert.deepEqual((await agentOn29(text, "2027-01-08", "2027-01-09")).map((i) => i.date), ["2027-01-08"], text);
-  const none = ["You have 10 days of vacation.", "You have 10 days in the lab.", "We have 10 days to review the housing form."];
-  for (const text of none) assert.deepEqual(await agentOn29(text, "2026-12-30"), [], text);
+  assert.deepEqual(await agentOn29("We have 10 days to review the housing form.", "2026-12-30"), []);
+  for (const text of ["You have 10 days of vacation.", "You have 10 days in the lab."]) {
+    const [stay] = await agentOn29(text, "2027-01-08");
+    assert.match(stay.why, /Check this date/, text);
+  }
   const [item] = await agentOn29("You have 30 days after your arrival to return the signed housing form.", "2027-02-20");
   assert.match(item.why, /Check this date: the email counts it as "You have 30 days after your arrival/);
 });
