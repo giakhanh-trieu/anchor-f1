@@ -2,8 +2,8 @@
 import { RULES, RULE_BY_ID } from "../data/rules.js";
 import { addDays, addMonths, parseDate, fmt, todayISO, daysBetween, riskOf } from "./rules-engine.js";
 import { PERSONA } from "../data/persona.js";
-import { foreignDates } from "./ai-tasks.js";
-import { checkNote, relativeDeadlines } from "./relative-dates.js";
+import { NO_STOP, foreignDates, numericDates, numericOrder } from "./ai-tasks.js";
+import { checkNote, orderNote, relativeDeadlines, startNote } from "./relative-dates.js";
 
 const isoOrNull = (v) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
 
@@ -116,6 +116,7 @@ const INJECTION = new RegExp(
   "i",
 );
 
+const SENTENCE_END = new RegExp(`(?<=[.!?])${NO_STOP}\\s+(?=[A-Z0-9"“(])`);
 function splitSentences(text) {
   return String(text || "")
     .replace(/<<[\s\S]*?>>/g, " ")
@@ -123,7 +124,7 @@ function splitSentences(text) {
     .split(/\n+/)
     .flatMap((line) => {
       const parts = line
-        .split(/(?<=[.!?])\s+(?=[A-Z0-9"“(])/)
+        .split(SENTENCE_END)
         .map((sentence) => sentence.trim())
         .filter(Boolean);
       const cut = parts.findIndex((sentence) => INJECTION.test(sentence));
@@ -131,26 +132,20 @@ function splitSentences(text) {
     });
 }
 
-function findDates(sentence) {
+// `letter` is numericOrder() of the whole text, which may settle how its numeric dates read.
+function findDates(sentence, letter) {
   const found = foreignDates(sentence);
 
   let match;
-  const iso = /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/g;
+  const iso = /\b(\d{4})([-/.])(\d{1,2})\2(\d{1,2})\b/g;
   while ((match = iso.exec(sentence))) {
-    found.push({ index: match.index, end: match.index + match[0].length, y: +match[1], m: +match[2], d: +match[3] });
+    found.push({ index: match.index, end: match.index + match[0].length, y: +match[1], m: +match[3], d: +match[4] });
   }
 
-  const slash = /\b(\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?\b/g;
-  while ((match = slash.exec(sentence))) {
-    let y = null;
-    if (match[3]) {
-      y = match[3].length === 2 ? (Number(match[3]) < 69 ? 2000 + Number(match[3]) : 1900 + Number(match[3])) : Number(match[3]);
-    }
-    found.push({ index: match.index, end: match.index + match[0].length, y, m: +match[1], d: +match[2] });
-  }
+  found.push(...numericDates(sentence, letter));
 
   const monthDay = new RegExp(
-    `\\b(${MONTH_TOKEN})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:\\s*,?\\s*(\\d{4}))?\\b`,
+    `\\b(${MONTH_TOKEN})\\.?\\s+(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?(?!\\s?(?:[ap]\\.?m\\b|:\\d))(?:\\s*,?\\s*(\\d{4}))?\\b`,
     "gi"
   );
   while ((match = monthDay.exec(sentence))) {
@@ -161,6 +156,15 @@ function findDates(sentence) {
       m: monthNumber(match[1]),
       d: Number(match[2]),
     });
+  }
+
+  // "8 January 2027", "the 8th of January". "Room 5 may be used" is no date.
+  const dayMonth = new RegExp(`(?<![\\w-])(\\d{1,2})(st|nd|rd|th)?[\\s-]+((?:day\\s+)?of\\s+)?(${MONTH_TOKEN})\\b\\.?(?:,?[\\s-]+(\\d{4})\\b)?`, "gi");
+  while ((match = dayMonth.exec(sentence))) {
+    const [phrase, day, ordinal, of, name, year] = match;
+    if (/^ma(?:y|r|rch)$/.test(name) && !ordinal && !of && !year) continue;
+    if (found.some((d) => match.index < d.end && match.index + phrase.length > d.index)) continue;
+    found.push({ index: match.index, end: match.index + phrase.length, y: year ? Number(year) : null, m: monthNumber(name), d: Number(day) });
   }
 
   found.sort((a, b) => a.index - b.index || b.end - a.end);
@@ -953,12 +957,14 @@ function relativeItems(relatives, mentions, anchors, ctx, today) {
 // "Return the form within 10 days", counted from today. The whole text decides which times are the reader's (a wrapped
 // line loses its subject), and each sentence gives its own card. A deadline counted from a date the email doesn't give
 // ("30 days after the hearing") gets a card with no date, because a date is never guessed: `counted` has its wording.
-function fromTodayItems(input, sentences, relatives, ctx, today) {
+// `starts` lists the written dates that a time counts from, which are no deadlines themselves.
+function fromTodayItems(input, sentences, relatives, ctx, today, letter) {
   const whole = relativeDeadlines(input, today);
   const key = (found) => `${found.core} ${found.due || ""}`;
-  const counted = new Map(whole.windows.map((found) => [key(found), found.sure]));
+  const counted = new Map(whole.windows.map((found) => [key(found), found]));
   const open = new Set(whole.elsewhere.map(key));
   const items = [];
+  const starts = [];
   for (const sentence of sentences.map((line) => line.replace(/\s+/g, " "))) {
     const done = relatives.filter((relative) => relative.sentence.replace(/\s+/g, " ") === sentence).map(({ rel }) => rel);
     const { windows, elsewhere } = relativeDeadlines(sentence, today);
@@ -966,22 +972,30 @@ function fromTodayItems(input, sentences, relatives, ctx, today) {
     // The 10-day address rule counts from the move, never from today.
     const matched = matchRule(sentence, category);
     const rule = matched?.id === "sevis-address" ? null : matched;
-    const dated = findDates(sentence).length > 0;
+    const dated = findDates(sentence, letter).length > 0;
     const fromToday = windows.filter((found) => !found.anchored);
     for (const found of [...fromToday, ...elsewhere.filter((e) => !fromToday.some((w) => w.index === e.index))]) {
       if (done.some((rel) => found.index < rel.end && found.end > rel.index)) continue;
-      const sure = counted.get(key(found));
+      const { sure = false, given = false, written = false } = counted.get(key(found)) || {};
       if (found.due ? !found.limit || !counted.has(key(found)) || (dated && !sure) : !open.has(key(found))) continue;
-      const mention = { sentence, category, rule, amount: extractSentenceAmount(sentence), role: null, date: found.due || null };
+      const mention = { sentence, category, rule, amount: extractSentenceAmount(sentence), role: null, date: found.due || found.date || null };
       const item = buildItem({ ...mention, action: actionTitle(sentence, found), described: describedTitle(sentence, found) }, ctx);
       delete item.stated;
-      if (!found.due) item.counted = found.wording;
+      if (mention.date) item.fromToday = true;
+      else item.counted = found.wording;
+      if (found.date) {
+        starts.push({ sentence, date: found.start });
+        item.why += ` Counted "${found.wording}" from ${found.start}.`;
+        items.push(item);
+        continue;
+      }
       if (GENERIC_TITLES.has(item.title)) item.title = `Due ${found.wording}`;
-      item.why = `${item.why} ${sure ? `Counted "${found.wording}" from today, ${today}.` : checkNote(found.wording)}`;
+      if (!sure) item.why += ` ${checkNote(found.wording)}`;
+      else if (!written) item.why += given ? ` Counted "${found.wording}" from today, ${today}.` : ` ${startNote(found.wording, today)}`;
       items.push(item);
     }
   }
-  return items;
+  return { items, starts };
 }
 
 // programEnd lets the extractor tell CPT from OPT and anchors "N days after your program end date"; plannedTrip
@@ -1003,8 +1017,9 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
 
   const mentions = [];
   const relatives = [];
+  const letter = numericOrder(input);
   for (const sentence of sentences) {
-    const dates = findDates(sentence);
+    const dates = findDates(sentence, letter);
     const rels = findRelatives(sentence);
     if (!dates.length && !rels.length) continue;
     const category = classifySentence(sentence);
@@ -1028,7 +1043,9 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
       });
     }
     for (const date of dates) {
-      const resolved = resolveDate(date, sentence, day);
+      let resolved = resolveDate(date, sentence, day);
+      // Of two readings, the one that is still ahead is the deadline.
+      if (date.other && resolved < day && !PAST_EVENT.test(sentence)) resolved = [resolveDate({ ...date, ...date.other }, sentence, day), resolved].sort().pop();
       if (!resolved) continue;
       const context = localContext(sentence, date.index, date.end - date.index);
       const dateRule = rule && FILING_RULES.has(rule.id) && EVENT_NEAR.test(context) ? null : rule;
@@ -1059,9 +1076,9 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
     derived.items = derived.items.filter((item) => item.title !== LATE_SIGNATURE_TITLE);
     derived.count = derived.items.length;
   }
-  const soon = fromToday ? fromTodayItems(input, sentences, relative.placed, ctx, day) : [];
-  derived.count += relative.items.length + soon.length;
-  const items = [...derived.items, ...relative.items, ...soon];
+  const soon = fromToday ? fromTodayItems(input, sentences, relative.placed, ctx, day, letter) : { items: [], starts: [] };
+  derived.count += relative.items.length + soon.items.length;
+  const items = [...derived.items, ...relative.items, ...soon.items];
   const offers = new Set();
   const hasSignatureAndTrip =
     mentions.some((mention) => mention.role === "signature") &&
@@ -1071,6 +1088,8 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
     if (mention.role === "move" || mention.role === "signature" || mention.role === "start") continue;
     if (mention.role === "travel" && hasSignatureAndTrip) continue;
     if (mention.anchorOnly || (mention.role === "travel" && relative.usedTrips.has(mention.date))) continue;
+    // "Within 30 days from January 4": January 4 is the start.
+    if (soon.starts.some((start) => start.date === mention.date && start.sentence === mention.sentence.replace(/\s+/g, " "))) continue;
     const item = buildItem(mention, ctx);
     if (mention.role === "offer") offers.add(item);
     items.push(item);
@@ -1101,6 +1120,17 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
   }
 
   const unique = uniqueRichest(items, (item) => dedupeKeys(item));
+
+  // A numeric date that reads two ways is marked, and so is every date worked out from one.
+  for (const item of unique) {
+    if (/Check this date: /.test(item.why)) continue;
+    for (const date of numericDates(item.evidence, letter).filter((d) => d.other)) {
+      const readings = [date, { ...date, ...date.other }].map((d) => resolveDate(d, item.evidence, day)).sort();
+      if (item.stated && !readings.includes(item.date)) continue;
+      item.why = `${item.why} ${orderNote(item.evidence.slice(date.index, date.end), readings)}`;
+      break;
+    }
+  }
 
   // A deadline that already passed (last year's tax date, a quoted old date) is not something to plan for.
   for (let i = unique.length - 1; i >= 0; i--) if (unique[i].date && unique[i].date < day) unique.splice(i, 1);
@@ -1195,14 +1225,14 @@ function sameObligation(a, b) {
 // An agent result and a timeline entry are the same deadline when they match exactly, share a rule within three
 // weeks (the agent may phrase a date differently from the rule engine, e.g. "before the Dec 19 trip" vs "today"), or
 // are the same obligation on the same day ("Student loan payment of $412" and "Private student loan payment").
-// A date the email states itself only matches the same rule on the same day: "send your CPT letter by Mar 3" is its
+// A date the email states itself, or counts from today, only matches the same rule on the same day: "send your CPT letter by Mar 3" is its
 // own deadline, not the OPT window on Feb 13.
 export const sameDeadline = (a, b) =>
   Boolean(
     isoOrNull(a?.date) &&
       isoOrNull(b?.date) &&
       ((a.date === b.date && a.title === b.title) ||
-        (a.ruleId && a.ruleId === b.ruleId && Math.abs(daysBetween(a.date, b.date)) <= (a.stated ? 0 : 21)) ||
+        (a.ruleId && a.ruleId === b.ruleId && Math.abs(daysBetween(a.date, b.date)) <= (a.stated || a.fromToday ? 0 : 21)) ||
         sameObligation(a, b)),
   );
 

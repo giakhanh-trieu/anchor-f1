@@ -7,7 +7,7 @@ import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from "no
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { LETTERS, EVENTS, UNUSUAL, NOT_YOURS, LABELED, AIMED } from "./fixtures/deadline-wording.mjs";
+import { LETTERS, EVENTS, UNUSUAL, NOT_YOURS, LABELED, AIMED, UNSEEN } from "./fixtures/deadline-wording.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, "..");
@@ -298,7 +298,7 @@ const outcomes = async (rows) => {
   const wrong = [];
   for (const [text, date, want, { quote, not } = {}] of rows) {
     const items = await agentOn29(text, { date, evidence: quote }, ...(not ? [not] : []));
-    const got = items.map((i) => `${i.date}${/Check this date: the email counts it as "/.test(i.why) ? " note" : ""}`).join();
+    const got = items.map((i) => `${i.date}${/Check this date: (?:the email counts it as "|".+" can mean )/.test(i.why) ? " note" : ""}`).join();
     const expected = want === "none" ? "" : want === "exact" ? date : `${date} note`;
     if (got !== expected) wrong.push([text, `want ${expected || "nothing"}`, `got ${got || "nothing"}`]);
   }
@@ -329,6 +329,10 @@ test("server: every deadline in 155 ordinary sentences stays, whatever its wordi
 
 test("server: every deadline stays in sentences that name the sender, a past fact or an amount beside it", async () => {
   assert.deepEqual(await outcomes(unlabeled(AIMED)), []);
+});
+
+test("server: every deadline in 134 new sentences in four languages stays", async () => {
+  assert.deepEqual(await outcomes(unlabeled(UNSEEN)), []);
 });
 
 // The model's items for one email that has no other deadline in it, read on December 29, 2026.
@@ -429,7 +433,7 @@ test("server: 'a few' and 'several' are due on the third, and a longer reading u
   }
 });
 
-test("server: 'you have 10 days to' is a deadline, and a stay or a holiday is only one to check", async () => {
+test("server: 'you have 10 days to' is a deadline, and a stay or a holiday is not", async () => {
   const kept = [
     "You have 10 days to return the signed housing form.",
     "You will have ten (10) days to return the signed housing form.",
@@ -439,13 +443,31 @@ test("server: 'you have 10 days to' is a deadline, and a stay or a holiday is on
     "You have 10 days\nReturn the signed housing form to the front desk",
   ];
   for (const text of kept) assert.deepEqual((await agentOn29(text, "2027-01-08", "2027-01-09")).map((i) => i.date), ["2027-01-08"], text);
-  assert.deepEqual(await agentOn29("We have 10 days to review the housing form.", "2026-12-30"), []);
-  for (const text of ["You have 10 days of vacation.", "You have 10 days in the lab."]) {
-    const [stay] = await agentOn29(text, "2027-01-08");
-    assert.match(stay.why, /Check this date/, text);
-  }
+  const none = ["You have 10 days of vacation.", "You have 10 days in the lab.", "We have 10 days to review the housing form."];
+  for (const text of none) assert.deepEqual(await agentOn29(text, "2026-12-30"), [], text);
   const [item] = await agentOn29("You have 30 days after your arrival to return the signed housing form.", "2027-02-20");
   assert.match(item.why, /Check this date: the email counts it as "You have 30 days after your arrival/);
+});
+
+test("server: a live date counted from today says so, unless the email names its start", async () => {
+  const why = async (text, date = "2027-01-08") => (await agentOn29(text, date))[0].why;
+  assert.match(await why("Return the signed housing form within 10 days."), /Check this date: "within 10 days" is counted from today, 2026-12-29\.$/);
+  assert.match(await why("Return the signed housing form by Friday.", "2027-01-01"), /"by Friday" is counted from today, 2026-12-29\.$/);
+  assert.doesNotMatch(await why("Return the signed housing form within 10 days from today."), /Check this date/);
+  assert.doesNotMatch(await why("Return the signed housing form by January 8, 2027."), /Check this date/);
+});
+
+test("server: both readings of a numeric date stay, with a note that names them", async () => {
+  const text = "Hạn nộp học phí: 05/01/2027.";
+  for (const date of ["2027-01-05", "2027-05-01"]) {
+    const [item] = await agentOn29(text, date);
+    assert.equal(item.date, date);
+    assert.match(item.why, /Check this date: "05\/01\/2027" can mean 2027-01-05 or 2027-05-01\.$/);
+  }
+  const [settled, other] = await agentOn29("Pay the housing fee by 05/01/2027. The office is closed on 25/01/2027.", "2027-01-05", "2027-05-01");
+  assert.equal(settled.date, "2027-01-05");
+  assert.doesNotMatch(settled.why, /Check this date/);
+  assert.equal(other, undefined);
 });
 
 test("server: a rule item survives 'within ten (10) days'", async () => {

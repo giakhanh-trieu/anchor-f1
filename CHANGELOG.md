@@ -253,9 +253,19 @@ Tests: 235, all passing (`npm test`).
   said "No dated obligations found".
 - **Fewer deadlines lost, fewer notes.** "Pay the remaining $200 in a week" is no longer read as an amount, and "We can
   confirm your seat with a deposit within 5 days" is no longer the sender's own time. "By the 15th", "no later than noon
-  Thursday" and Spanish, Vietnamese and Chinese wording are read too. "Check this date" shows only when the start date
-  or the person who must act isn't confirmed.
+  Thursday" and Spanish, Vietnamese and Chinese wording are read too. "Check this date" gives its reason.
 - **The results say what Anchor can't promise:** it can miss a deadline, so the letter itself is the authority.
 - **Source quote.** A card quotes its own sentence before another line that shares words with its title.
 
-Tests: 265, all passing (`npm test`).
+- **"Jan. 8" and "8 January" are read.** The browser extractor ended the sentence at "Jan.", so "Payment is due Jan. 8,
+  2027." gave no card. It now reads short months, the day before the month, "2027/1/8", "next Friday" and "tomorrow".
+- **No assumed date without a note.** A time counted from today says so. A numeric date such as "05/01/2027" names both
+  readings unless the letter settles it, and reads day first in Vietnamese and Spanish text.
+- **Times that start at an event.** "Within 30 days upon entry of judgment" and "60 days past the end of your program"
+  no longer count from today. "Within 30 days from January 4" counts from January 4.
+- **Live answers show undated deadlines too.** The model is asked for dates only, so a deadline that counts from an event
+  was missing with no trace. The browser now adds its card.
+- **Chinese "next Friday"** was a week early. The note on a card is translated, and a card with no date says that it can't
+  be saved instead of showing a button that does nothing.
+
+Tests: 279, all passing (`npm test`).

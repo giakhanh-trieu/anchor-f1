@@ -103,3 +103,11 @@ test("provenance: the item's own sentence beats a line that shares more words wi
   const item = { title: "Housing deposit: 30 days after the decision", date: null, evidence: "Within 30 days after the decision, appeal it." };
   assert.equal(sourceSentence("Housing deposit decision days: see below. " + text, item).sentence, item.evidence);
 });
+
+test("provenance: a short month and a day-first date are found", () => {
+  const p = sourceSentence("Payment is due Jan. 8, 2027. Then call us.", { title: "Payment", date: "2027-01-08" });
+  assert.equal(p.sentence, "Payment is due Jan. 8, 2027.");
+  assert.equal(marked(p), "Jan. 8, 2027");
+  assert.equal(marked(sourceSentence("Hạn nộp học phí: 05/01/2027.", { title: "Due", date: "2027-01-05" })), "05/01/2027");
+  assert.equal(marked(sourceSentence("Pay by the 8th day of January.", { title: "Due", date: "2027-01-08" })), "8th day of January");
+});

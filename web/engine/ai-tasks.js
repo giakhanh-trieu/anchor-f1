@@ -48,7 +48,7 @@ export function keyFactsKept(before, after) {
 }
 
 // Written dates in Spanish ("15 de enero de 2027"), Vietnamese ("ngày 15 tháng 1", "ngày 15/1/2027") and Chinese
-// ("2027年1月15日"), and "15/1/2027", which can only be day first.
+// ("2027年1月15日").
 const MONTHS_ES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 export function foreignDates(text) {
   const out = [];
@@ -64,9 +64,70 @@ export function foreignDates(text) {
   for (const x of s.matchAll(/(?:ngày )?(?<!\d)(\d{1,2}) tháng (\d{1,2})(?:,? năm (\d{4}))?(?! (?:ngày|tuần))(?!\d)/gi)) add(x, x[3], x[2], x[1]);
   for (const x of s.matchAll(/ngày (\d{1,2})[/-](\d{1,2})(?:[/-](\d{4}))?(?!\d)/gi)) add(x, x[3], x[2], x[1]);
   for (const x of s.matchAll(/(?:(\d{4}) ?年 ?)?(\d{1,2}) ?月 ?(\d{1,2}) ?[日号]/g)) add(x, x[1], x[2], x[3]);
-  for (const x of s.matchAll(/(?<![\d/])(1[3-9]|2\d|3[01])\/(\d{1,2})\/(\d{4})(?!\d)/g)) add(x, x[3], x[2], x[1]);
   return out;
 }
+
+// "05/01/2027" is May 1 in the U.S. and January 5 in most other countries. The rest of the letter settles it when one
+// date in the same format only works one way ("15/01/2027"), and a weekday beside the date does when it fits one reading.
+const NUMERIC = /(?<![\d/]|\d\.)(\d{1,2})(?:(\/)(\d{1,2})(?:\/(\d{4}|\d{2}))?|([.-])(?<!\d-\d{1,2}-)(\d{1,2})\5(\d{4}))(?![\d/]|\.\d| of\b)/g;
+const VIETNAMESE = /[\u0103\u0111\u01a1\u01b0\u1ea1-\u1ef9]/i;
+const SPANISH = /\b(?:el|para|antes|su|sus|fecha|pago|pague|hasta|por|una|con|que|en|debe|vence|entregue|l\u00edmite|plazo|solicitud)\b/gi;
+const ENGLISH = /\b(?:the|is|by|your|you|must|due|please|and|on|before)\b/i;
+const dayFirstLanguage = (text) => VIETNAMESE.test(text) || /[\u00f1\u00bf\u00a1]/i.test(text) || new Set((text.match(SPANISH) || []).map((w) => w.toLowerCase())).size > 1;
+const NAMED_DAYS = [
+  "sunday|domingo|ch\u1ee7 nh\u1eadt", "monday|lunes|th\u1ee9 hai", "tuesday|martes|th\u1ee9 ba", "wednesday|mi[e\u00e9]rcoles|th\u1ee9 t\u01b0",
+  "thursday|jueves|th\u1ee9 n\u0103m", "friday|viernes|th\u1ee9 s\u00e1u", "saturday|s[a\u00e1]bado|th\u1ee9 b\u1ea3y",
+];
+const DAY_BEFORE = NAMED_DAYS.map((names) => new RegExp(`(?:${names}),? (?:the |ng\u00e0y )?$`, "i"));
+const DAY_AFTER = NAMED_DAYS.map((names) => new RegExp(`^,? ?\\(?(?:${names})(?!\\p{L})`, "iu"));
+const numericIn = (text) =>
+  [...String(text).matchAll(NUMERIC)].map((x) => {
+    const year = x[4] || x[7] || "";
+    const y = year.length === 2 ? (Number(year) < 69 ? 2000 : 1900) + Number(year) : Number(year) || null;
+    return { index: x.index, end: x.index + x[0].length, a: Number(x[1]), b: Number(x[3] || x[6]), y, format: `${x[2] || x[5]}${year.length}` };
+  });
+
+/** What a whole letter says about its numeric dates: the order each format uses, and whether the letter is day-first. */
+export function numericOrder(letter) {
+  const orders = {};
+  for (const { a, b, format } of numericIn(letter)) {
+    if (a > 31 || b > 31 || (a > 12) === (b > 12) || (a === 24 && b === 7)) continue;
+    (orders[format] ||= new Set()).add(a > 12 ? "day" : "month");
+  }
+  return { orders, dayFirst: dayFirstLanguage(String(letter)) };
+}
+
+/** "1/5/2027", "05.01.2027" and "1/5" as { index, end, y, m, d }, plus the `other` reading when nothing settles which. */
+export function numericDates(text, letter = numericOrder(text)) {
+  const s = String(text);
+  const dayFirst = dayFirstLanguage(s) || (letter.dayFirst && !ENGLISH.test(s));
+  return numericIn(s).flatMap(({ index, end, a, b, y, format }) => {
+    const as = (order) => (order === "day" ? { y, m: b, d: a } : { y, m: a, d: b });
+    if (a < 1 || b < 1 || a > 31 || b > 31 || (a > 12 && b > 12)) return [];
+    // "24/7" and "20/3" are dates only in a day-first letter.
+    if (a > 12 && !y && ((a === 24 && b === 7) || !(dayFirst || letter.orders[format]?.has("day")))) return [];
+    if (a > 12 || b > 12 || a === b) return [{ index, end, ...as(a > 12 ? "day" : "month") }];
+    const fits = (order) => {
+      const { m, d } = as(order);
+      const day = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+      return DAY_BEFORE[day].test(s.slice(Math.max(0, index - 20), index)) || DAY_AFTER[day].test(s.slice(end, end + 20));
+    };
+    const byDay = y ? ["day", "month"].filter(fits) : [];
+    const known = letter.orders[format]?.size === 1 ? [...letter.orders[format]] : byDay;
+    if (known.length === 1) return [{ index, end, ...as(known[0]) }];
+    return [{ index, end, ...as(dayFirst ? "day" : "month"), other: as(dayFirst ? "month" : "day") }];
+  });
+}
+
+// A stop that ends no sentence: "Jan. 8", "Fri. Jan. 8", "No. 12", "approx. 10 days", "9 a.m. Monday", "5 p. m. del 7", "U.S. Embassy".
+const anyCase = (list) => list.split("|").map((w) => [...w].map((c) => `[${c.toUpperCase()}${c}]`).join("")).join("|");
+const MONTH_CUT = anyCase("jan|feb|mar|apr|may|jun|june|jul|july|aug|sep|sept|oct|nov|dec");
+const DAY_CUT = anyCase("sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat");
+const FOREIGN_DAY = "lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo";
+export const NO_STOP =
+  `(?<!\\b(?:(?:${MONTH_CUT})\\.(?=\\s+\\d)|(?:${DAY_CUT})\\.(?=\\s+(?:\\d|(?:${MONTH_CUT})))` +
+  `|(?:${anyCase("no|nos|approx|ext|apt|rm|sec")})\\.(?=\\s+\\d)|(?:Dr|Mr|Mrs|Ms|Prof)\\.|[AaPp]\\.(?= ?[Mm]\\.)|[AaPp]\\. [Mm]\\.(?=\\s+(?:del? )?(?:\\d|${FOREIGN_DAY}))|[AaPp]\\.?[Mm]\\.(?=\\s+(?:\\d|(?:${MONTH_CUT}|${DAY_CUT})|[ECMP][SD]?T\\b))` +
+  "|U\\.S\\.(?=\\s+(?:\\d|Dep|Cit|Cust|Emb|Cons|Post|Gov|Imm|Treas|Dist|Bank|Visa|Tax|Mail))))";
 
 export function datesIn(text) {
   const s = String(text);
@@ -79,14 +140,13 @@ export function datesIn(text) {
   };
   const free = (idx, len = 1) => !taken.some(([a, b]) => idx < b && idx + len > a);
   for (const x of foreignDates(s)) add(x.m, x.d, x.y, x.index, x.end - x.index);
-  for (const x of s.matchAll(/\b(\d{4})-(\d{2})-(\d{2})\b/g)) add(Number(x[2]), Number(x[3]), Number(x[1]), x.index, x[0].length);
-  for (const x of s.matchAll(new RegExp(`\\b${MONTH_RE}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(\\d{4})\\b)?`, "gi")))
+  for (const x of s.matchAll(/\b(\d{4})([-/.])(\d{1,2})\2(\d{1,2})\b/g)) add(Number(x[3]), Number(x[4]), Number(x[1]), x.index, x[0].length);
+  for (const x of s.matchAll(new RegExp(`\\b${MONTH_RE}\\.?\\s+(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\b(?!\\s?(?:[ap]\\.?m\\b|:\\d))(?:,?\\s+(\\d{4})\\b)?`, "gi")))
     if (free(x.index, x[0].length)) add(monthOf(x[1]), Number(x[2]), x[3] ? Number(x[3]) : null, x.index, x[0].length);
-  for (const x of s.matchAll(new RegExp(`(?<![\\w-])(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH_RE}\\b(?:,?\\s+(\\d{4})\\b)?`, "gi")))
+  for (const x of s.matchAll(new RegExp(`(?<![\\w-])(\\d{1,2})(?:st|nd|rd|th)?[\\s-]+(?:(?:day\\s+)?of\\s+)?${MONTH_RE}\\b\\.?(?:,?[\\s-]+(\\d{4})\\b)?`, "gi")))
     if (free(x.index, x[0].length)) add(monthOf(x[2]), Number(x[1]), x[3] ? Number(x[3]) : null, x.index, x[0].length);
-  for (const x of s.matchAll(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/g))
-    if (free(x.index)) add(Number(x[1]), Number(x[2]), x[3] ? Number(x[3].length === 2 ? `20${x[3]}` : x[3]) : null, x.index, x[0].length);
-  for (const x of s.matchAll(/\b(?:the\s+)(\d{1,2})(?:st|nd|rd|th)\b/gi)) if (free(x.index)) add(null, Number(x[1]), null, x.index, x[0].length);
+  for (const x of numericDates(s)) if (free(x.index)) add(x.m, x.d, x.y, x.index, x.end - x.index);
+  for (const x of s.matchAll(/\b(?:the\s+)(\d{1,2})(?:st|nd|rd|th)\b/gi)) if (free(x.index, x[0].length)) add(null, Number(x[1]), null, x.index, x[0].length);
   return out;
 }
 

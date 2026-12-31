@@ -171,7 +171,36 @@ async function runLive(text, today, step, deadline) {
   if (!data || !Array.isArray(data.items)) {
     return { result: null, fallbackReason: "Live agent returned no items, used offline extractor" };
   }
-  return { result: await finishLive(data, step), fallbackReason: "" };
+  return { result: await finishLive({ ...data, items: await withUndated(data.items, text, today) }, step), fallbackReason: "" };
+}
+
+/**
+ * The live items plus a card for each deadline that counts from an event the text doesn't date ("within 30 days after the
+ * decision"). The model is asked for dates only, so it leaves these out. One it did return is not added again.
+ */
+export async function withUndated(items, text, today) {
+  try {
+    const { extractOffline } = await import("./extract.js");
+    const flat = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
+    const found = extractOffline(text, { today }).items;
+    // A quote proves nothing when the sentence also gives the date the live item carries.
+    const own = (it) => found.some((item) => item.date && item.date === it.date);
+    const said = (item) => {
+      const [wording, sentence] = [flat(item.counted), flat(item.evidence)];
+      return items.some((it) => {
+        const quote = flat(it.evidence);
+        return (
+          flat(it.why).includes(wording) ||
+          (item.ruleId && it.ruleId === item.ruleId) ||
+          (quote && !own(it) && (quote.includes(wording) || sentence.includes(quote)))
+        );
+      });
+    };
+    const missing = found.filter((item) => item.counted && !said(item));
+    return [...items, ...missing.map((item, i) => ({ ...item, id: `undated-${i + 1}` }))];
+  } catch {
+    return items;
+  }
 }
 
 // Shows the agent's own trace, one step at a time, and returns the result the way the live path does.

@@ -6,10 +6,10 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { answerOffline, sanitizeAskResult, offTopicAnswer, NO_MATCH_ANSWER } from "../web/engine/ask-offline.js";
 import { createHash } from "node:crypto";
-import { TASKS, TASK_NAMES, AI_SETTING, AI_SETTINGS, datesIn, datesOk, dollarsIn, dollarsOk } from "../web/engine/ai-tasks.js";
+import { TASKS, TASK_NAMES, AI_SETTING, AI_SETTINGS, datesIn, numericDates, datesOk, dollarsIn, dollarsOk } from "../web/engine/ai-tasks.js";
 import { PERSONA } from "../web/data/persona.js";
 import { addMonths, deriveDeadlines } from "../web/engine/rules-engine.js";
-import { checkNote, quoteFits, relativeDeadlines } from "../web/engine/relative-dates.js";
+import { checkNote, orderNote, quoteFits, relativeDeadlines, startNote } from "../web/engine/relative-dates.js";
 import { SIX_MONTH_EXEMPT } from "../web/data/rules.js";
 
 // The agent prompt describes the demo student from the same data the app shows, so the two can never disagree.
@@ -1154,8 +1154,8 @@ function redate(item, date) {
   item.why = `${item.why || ""} Rule engine set the date to ${date} (model said ${modelDate}).`.trim();
 }
 
-function addNote(item, wording) {
-  item.why = `${item.why || ""} ${checkNote(wording)}`.trim();
+function addNote(item, note) {
+  item.why = `${item.why || ""} ${note}`.trim();
 }
 
 async function crossCheckDates(items, text, today) {
@@ -1199,7 +1199,16 @@ async function crossCheckDates(items, text, today) {
     }
   }
 
-  const textDates = datesIn(text);
+  // "05/01/2027" may be January 5 or May 1: the model's reading stays, with both named.
+  const unclear = numericDates(text).filter((d) => d.other);
+  const textDates = [...datesIn(text), ...unclear.map((d) => d.other)];
+  const markUnclear = (item) => {
+    const written = unclear.find((d) => datesOk(item.date, [d, d.other]));
+    if (!written) return;
+    const year = written.y || item.date.slice(0, 4);
+    const readings = [written, written.other].map((d) => `${year}-${String(d.m).padStart(2, "0")}-${String(d.d).padStart(2, "0")}`);
+    addNote(item, orderNote(text.slice(written.index, written.end), readings.sort()));
+  };
   // 1. The rule engine's reading of this email. It can pick up a date the email merely mentions (a signing date,
   // say), so it never moves a deadline into the past; that item goes on to the next check instead. Nor does it move
   // a date the email states, or the profile's own date for that rule, onto another date from the same email (a tax
@@ -1238,7 +1247,8 @@ async function crossCheckDates(items, text, today) {
     const range = fits.length ? null : windows.find((w) => item.date > w.to && item.date <= w.longest);
     if (range) redate(item, range.to);
     const [best] = [range, ...fits].filter(Boolean).sort((a, b) => (b.due === item.date) - (a.due === item.date) || b.sure - a.sure);
-    if (best && !best.sure) addNote(item, best.wording);
+    if (best && !best.sure) addNote(item, checkNote(best.wording));
+    else if (best && !best.given && !best.written) addNote(item, startNote(best.wording, today));
     return Boolean(best);
   };
   // 4. A deadline counted from a date the code can't place ("within 10 days of your arrival") can't be checked. Losing
@@ -1247,15 +1257,17 @@ async function crossCheckDates(items, text, today) {
   const fromElsewhere = (item) => {
     if (EVENT_RULES.has(item.ruleId) || item.date < today) return false;
     const found = elsewhere.find((e) => quoteFits(item.evidence, e, text, today));
-    if (found) addNote(item, found.wording);
+    if (found) addNote(item, checkNote(found.wording));
     return Boolean(found);
   };
 
   const kept = [];
   let rejected = 0;
   for (const item of items) {
-    if (fromEmail(item) || fromProfile(item) || fromText(item) || fromElsewhere(item)) kept.push(item);
-    else {
+    if (fromEmail(item) || fromProfile(item) || fromText(item) || fromElsewhere(item)) {
+      markUnclear(item);
+      kept.push(item);
+    } else {
       rejected += 1;
       noteAi("agent", "corrected");
       log(`agent: rejected "${item.title}" (${item.date}): date not in the email or the rule engine`);

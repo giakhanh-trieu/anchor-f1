@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { SAMPLES } from "../web/data/persona.js";
-import { addAllPlan, extractOffline, resultStatus, retraceForShown, uniqueShown } from "../web/engine/extract.js";
-import { LETTERS, EVENTS, UNUSUAL, NOT_YOURS, LABELED, AIMED } from "./fixtures/deadline-wording.mjs";
+import { addAllPlan, extractOffline, resultStatus, retraceForShown, sameDeadline, uniqueShown } from "../web/engine/extract.js";
+import { LETTERS, EVENTS, UNUSUAL, NOT_YOURS, LABELED, AIMED, UNSEEN } from "./fixtures/deadline-wording.mjs";
 
 const TODAY = "2026-12-04";
 
@@ -305,7 +305,7 @@ test("relative: the email's own 'two weeks before your trip' replaces the engine
 
 // The browser reads the same letters as the server's date check. A time counted from today gets a dated card; one
 // counted from a date the text doesn't give gets a card with no date and the email's wording.
-const NOTE = /Check this date: the email counts it as "/;
+const NOTE = /Check this date: (?:the email counts it as "|".+" can mean )/;
 const cardFor = (text, date, want, browser) => {
   const { items } = extractOffline(text, { today: "2026-12-29" });
   const undated = items.find((item) => item.date === null && item.counted && NOTE.test(item.why));
@@ -325,8 +325,119 @@ test("letters with relative deadlines: a dated card, a card with a note, or a ca
   assert.match(address.why, /Check this date/);
 });
 
-test("every deadline in the two labeled sets gets a card", () => {
-  assert.deepEqual(misread([...LABELED, ...AIMED].map(([, ...row]) => row)), []);
+test("every deadline in the three labeled sets gets a card", () => {
+  assert.deepEqual(misread([...LABELED, ...AIMED, ...UNSEEN].map(([, ...row]) => row)), []);
+});
+
+const cardsOn29 = (text) => extractOffline(text, { today: "2026-12-29" }).items;
+
+test("a date counted from today says so with a note, unless the email itself names today or this letter", () => {
+  const start = /\b(?:today|tonight|now|this|our|receipt|receiving|hoy|hôm nay|今天)\b|今天|本/i;
+  for (const [text] of [...LETTERS, ...UNUSUAL, ...[...LABELED, ...AIMED, ...UNSEEN].map(([, ...row]) => row)])
+    for (const item of cardsOn29(text)) {
+      if (!item.fromToday || /Check this date/.test(item.why) || /\bof (?:January|February|March)\b/.test(text)) continue;
+      assert.match(/Counted "(.+)" from today, 2026-12-29\.$/.exec(item.why)?.[1] || "", start, `${text} ${item.why}`);
+    }
+  const why = (text) => cardsOn29(text)[0].why;
+  assert.doesNotMatch(why("Return the form by the end of January."), /ounted/, "a named month has no start");
+  assert.match(why("Return the form within 10 days."), /Check this date: "within 10 days" is counted from today, 2026-12-29\.$/);
+  assert.match(why("Return the form within 10 days from today."), / Counted "within 10 days from today" from today, 2026-12-29\.$/);
+  assert.match(why("You have 30 days from receipt of this letter to appeal."), / Counted "/);
+  assert.match(why("December 1, 2026\nYou have 30 days from receipt of this letter to appeal."), /Check this date/, "the letter is older than today");
+  assert.match(why("Appeal within 30 days of the date of this notice."), /Check this date/, "the notice doesn't show its date");
+});
+
+test("a month written short doesn't cut the sentence, and the day may come first", () => {
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "June", "July", "Aug", "Sept", "Oct", "Nov", "Dec"];
+  months.forEach((month, i) => {
+    const day = `2027-${String(i + 1).padStart(2, "0")}-08`;
+    for (const text of [`Payment is due ${month}. 8, 2027.`, `File the form by ${month}. 8, 2027. Then call us.`, `Pay by 8 ${month}. 2027.`])
+      assert.deepEqual(cardsOn29(text).map((item) => item.date), [day], text);
+  });
+  const forms = [
+    "Pay by Fri. Jan. 8.", "Pay by 8 January 2027.", "Pay by the 8th of January.", "Pay by Friday, 8 January.", "Pay by the 8th day of January, 2027.", "Pay by 8-Jan-2027.",
+    "Pay by January the 8th.", "Send Form No. 12 by Jan. 8.", "Pay by 8 January 5 pm.", "Pay Dr. Lee by Jan. 8.", "Pay at 9 a.m. Friday, Jan. 8.", "Send it to the U.S. Embassy by Jan. 8.", "Pay in approx. 10 days.",
+    "Pay no later than Friday, January 8.", "Pay by 2027/1/8.", "Pay by end of day Jan. 8.", "Pay by the 8th Jan.", "Pay 1/2 of the fee by Jan. 8.",
+  ];
+  for (const text of forms) assert.deepEqual(cardsOn29(text).map((item) => [item.date, item.evidence]), [["2027-01-08", text]]);
+  assert.deepEqual(cardsOn29("Room 5 may be used today. We are open 24/7."), []);
+  assert.equal(cardsOn29("Bring the form at 9 a.m. The fee is due Jan. 8.")[0].evidence, "The fee is due Jan. 8.");
+});
+
+test("a numeric date that reads two ways names both, unless the letter settles it", () => {
+  const read = (text) => cardsOn29(text).map((item) => [item.date, /"([^"]+)" can mean (\S+) or (\S+)\.$/.exec(item.why)?.slice(1) || null]);
+  const both = ["2027-02-03", "2027-03-02"];
+  assert.deepEqual(read("Pay the rent by 2/3/2027."), [["2027-02-03", ["2/3/2027", ...both]]]);
+  assert.equal(read("Pay the rent by 02-03-2027.")[0][0], "2027-02-03");
+  assert.deepEqual(read("Pay the rent by Jan. 8, 2027 or see us on 2/3/2027.")[0], ["2027-01-08", null], "the note stays with its own date");
+  assert.deepEqual(extractOffline("Your payment was received on 5/9/2027.", { today: "2027-06-15" }).items, [], "a past fact is not moved ahead");
+  assert.deepEqual(read("Pay the rent by 03.02.2027."), [["2027-03-02", ["03.02.2027", ...both]]]);
+  assert.deepEqual(read("Nộp học phí trước 03/02/2027."), [["2027-02-03", ["03/02/2027", ...both]]]);
+  assert.deepEqual(read("Pague su factura antes del 03/02/2027."), [["2027-02-03", ["03/02/2027", ...both]]]);
+  assert.deepEqual(read("Pay the rent by 2/3."), [["2027-02-03", ["2/3", ...both]]]);
+  // One date in the same format that works one way, or the weekday beside the date.
+  assert.deepEqual(read("Pay the rent by 2/3/2027. The office is closed on 2/28/2027.")[0], ["2027-02-03", null]);
+  assert.deepEqual(read("Pay the rent by 03/02/2027. The office is closed on 28/02/2027.")[0], ["2027-02-03", null]);
+  assert.deepEqual(read("Pay the rent by 2/3/2027. The office is closed on 28/02/2027 and 3/31/2027.")[0][1]?.[0], "2/3/2027", "the letter uses both orders");
+  assert.deepEqual(read("Pay the rent by 2/3. We are open 24/7.")[0][1]?.[0], "2/3");
+  assert.deepEqual(read("Pay the rent by Wednesday, 03/02/2027."), [["2027-02-03", null]]);
+  assert.deepEqual(read("Pay the rent by Wednesday, 03/02/2027. We are closed on 28/02/2027 and 3/31/2027.")[0], ["2027-02-03", null]);
+  assert.deepEqual(read("Pay the rent by 03/02/2027 (Tuesday)."), [["2027-03-02", null]]);
+  assert.deepEqual(read("Pay the rent by 3/3/2027."), [["2027-03-03", null]]);
+  // The reading that is still ahead is the deadline, and a date worked out from an unclear one is unclear too.
+  assert.deepEqual(read("Pay the rent by 5/12/2026."), []);
+  assert.deepEqual(cardsOn29("Pay the rent by 12/1/2026.").map((item) => item.date), []);
+  assert.deepEqual(extractOffline("Pay the rent by 1/5/2027.", { today: "2027-02-01" }).items.map((item) => item.date), ["2027-05-01"]);
+  assert.match(extractOffline("You moved to a new apartment on 12/2/2026.", { today: "2026-12-04" }).items[0].why, /"12\/2\/2026" can mean 2026-02-12 or 2026-12-02\.$/);
+});
+
+test("next Friday, Friday next week, tomorrow and this week", () => {
+  const read = (text) => cardsOn29(text).map((item) => [item.date, NOTE.test(item.why)]);
+  assert.deepEqual(read("Pay by next Friday."), [["2027-01-01", true]], "either Friday, so the earlier one with the note");
+  assert.deepEqual(read("Pay by next Monday."), [["2027-01-04", false]]);
+  for (const text of ["Pay by Friday next week.", "Pay by Friday of next week.", "请在下周五之前回复。"]) assert.deepEqual(read(text), [["2027-01-08", false]], text);
+  assert.deepEqual(read("Nộp hồ sơ trước thứ Hai tuần sau."), [["2027-01-04", false]]);
+  assert.deepEqual(read("Responda antes del próximo viernes."), [["2027-01-01", true]]);
+  assert.deepEqual(read("请于本周五前提交表格。"), [["2027-01-01", false]]);
+  for (const text of ["Bring the form tomorrow.", "Entregue los papeles mañana.", "Xin nộp đơn ngày mai.", "请明天带护照来。"]) assert.deepEqual(read(text), [["2026-12-30", false]], text);
+  assert.deepEqual(read("Pay tonight."), [["2026-12-29", false]]);
+  assert.deepEqual(read("Pay this week."), [["2027-01-03", false]]);
+  for (const text of ["Entregue el formulario mañana en la oficina.", "Traiga su pasaporte mañana.", "Xin nộp đơn cho văn phòng ngày mai.", "请明天到办公室交表。"])
+    assert.deepEqual(read(text).map(([date]) => date), ["2026-12-30"], text);
+  for (const text of ["La oficina abre por la mañana.", "Llame a la oficina por la mañana.", "La oficina cierra mañana.", "Le enviaremos el formulario mañana.", "办公室明天关门。"]) assert.deepEqual(read(text), [], text);
+  assert.deepEqual(read("Si no paga, notificaremos al decano en 5 días."), [["2027-01-03", true]], "a threat is no promise");
+  assert.deepEqual(read("Entregue el formulario antes de las 5 p. m. del 7 de enero de 2027."), [["2027-01-07", false]]);
+  assert.deepEqual(read("You have 2 weeks of class left to drop the course."), [[null, true]], "a length with something to do in it");
+  for (const text of ["Finish by Friday of the first week of classes.", "Pay by the Friday after next.", "Register in the second week of January."]) assert.deepEqual(read(text), [[null, true]], text);
+});
+
+test("a time that starts at an event has no date", () => {
+  for (const text of [
+    "Appeal within 30 days upon entry of judgment.", "Appeal within 30 days, measured from the date of the ruling.", "You must file in 30 days when the decision is entered.",
+    "The balance must be cleared 45 days past the closing date.", "Reply within 20 days (counted from the postmark).", "Object within 14 days as of the date of mailing.",
+    "You have 15 days, starting on the day you were served.", "Respond within 30 days of the notice.", "Devuelva las llaves al terminar el contrato.",
+  ])
+    assert.deepEqual(cardsOn29(text).map((item) => [item.date, NOTE.test(item.why)]), [[null, true]], text);
+});
+
+test("a time counted from a written date gives that day, and the start is no deadline", () => {
+  const read = (text) => cardsOn29(text).map((item) => [item.date, item.why.replace(/^.*? (?=Counted|Check)/, "")]);
+  assert.deepEqual(read("Pay the rent within 30 days from January 4, 2027."), [["2027-02-03", 'Counted "within 30 days from January 4" from 2027-01-04.']]);
+  assert.deepEqual(read("Return the form within 5 days of 4 January.")[0][0], "2027-01-09");
+  assert.deepEqual(read("Appeal within 10 days after December 20.")[0][0], "2026-12-30", "the closest December 20");
+  assert.deepEqual(read("Return the form 2 weeks before January 20, 2027.")[0][0], "2027-01-06");
+  assert.match(read("Pay the rent within 30 days of 1/4/2027.")[0][1], /"1\/4\/2027" can mean 2027-01-04 or 2027-04-01\.$/);
+  assert.deepEqual(read("Appeal within 10 days after November 20, 2026."), [], "it has passed");
+  assert.deepEqual(read("Reply in 10 days, starting Monday.")[0][0], null);
+  assert.equal(read("You have 10 days to reply. 30 days have passed since the notice.").length, 1);
+});
+
+test("a deadline counted from today never takes the date of a timeline entry with the same rule", () => {
+  const [item] = cardsOn29("Return your CPT authorization form within 10 days.");
+  const entry = { title: "Get CPT authorized before your internship", date: "2027-01-20", ruleId: item.ruleId };
+  assert.equal(item.ruleId, "cpt-auth");
+  assert.equal(sameDeadline(item, entry), false);
+  assert.equal(sameDeadline(item, { ...entry, date: item.date }), true);
 });
 
 test("a deadline with no known date comes last, keeps its wording and is never merged or added", () => {

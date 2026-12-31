@@ -159,3 +159,23 @@ test("recorded runs: the rule engine's record counts every deadline once", async
   assert.equal(real.confirmed + real.corrected + real.stated + real.dropped, real.total);
   assert.ok(real.runs >= 5 && real.total >= 15, JSON.stringify(real));
 });
+
+test("live run: a deadline that counts from an event gets a card when the model leaves it out", async () => {
+  const today = "2026-12-29";
+  const added = async (text, items) => (await agent.withUndated(items, text, today)).slice(items.length).map((item) => [item.id, item.date, item.counted]);
+  const appeal = "You must appeal within 30 days after the decision.";
+  assert.deepEqual(await added(appeal, []), [["undated-1", null, "within 30 days after the decision"]]);
+  // The model's own card for it stays the only one, by the note or by the quote.
+  assert.deepEqual(await added(appeal, [{ title: "Appeal", date: "2027-01-28", why: 'Check this date: the email counts it as "within 30 days after the decision".' }]), []);
+  assert.deepEqual(await added(appeal, [{ title: "Appeal", date: "2027-02-20", why: "x", evidence: "You must appeal within 30 days after the decision." }]), []);
+  // A card for another deadline, even one from the same sentence, doesn't stand for it.
+  const rent = { title: "Rent", date: "2027-01-08", why: "x", evidence: "Pay the rent by January 8, 2027, and appeal within 30 days after the decision." };
+  assert.equal((await added(rent.evidence, [rent])).length, 1);
+  assert.equal((await added(`Pay the rent by January 8, 2027. ${appeal}`, [{ ...rent, evidence: "Pay the rent by January 8, 2027." }])).length, 1);
+  assert.deepEqual(await added("Pay the rent by January 8, 2027.", []), []);
+});
+
+test("live run: the recorded runs of the built-in samples gain no card", async () => {
+  for (const { label, path, body, response } of Object.values(RECORDED_RUNS).filter((run) => run.path === "api/agent"))
+    assert.equal((await agent.withUndated(response.items, body.text, body.today)).length, response.items.length, `${label} ${path}`);
+});

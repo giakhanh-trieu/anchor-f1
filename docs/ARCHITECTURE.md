@@ -151,39 +151,44 @@ the wrong tool.
   takes the engine's date; or (3) its date is stated in the email, or allowed by its relative wording.
 - **Relative wording:** `relativeDeadlines()` in `web/engine/relative-dates.js` reads "within 30 days", "by Friday" and
   "by the 15th", and the common Spanish, Vietnamese and Chinese forms, for the server and for the offline extractor. A
-  missed deadline costs more than an extra card, so a time is left out only when the wording proves it isn't a
-  deadline: it is the sender's own action ("we will reply within 3 days"), a past fact ("she was approved in 5 days"),
-  a rate ("20 hours per week") or an age ("18 years old"). A date after the time allowed is still dropped. The card
-  says "Check this date" when the start date or the person who must act isn't confirmed. When a deadline counts from an
-  event with no known date ("30 days after the decision"), the offline extractor shows a card with no date, last in the
-  list, with the email's own words. Anchor can still miss a deadline, and the results say so.
+  missed deadline costs more than an extra card, so a time is left out only when the wording shows it isn't a deadline:
+  it is the sender's own action ("we will reply within 3 days"), a past fact ("she was approved in 5 days"), a rate
+  ("20 hours per week"), a length ("a 4-year program") or an age ("18 years old"). A date after the time allowed is
+  still dropped.
+- **"Check this date":** the card carries this note when the code had to assume something. A time counted from today says
+  so, unless the email itself names today or this letter as the start. A numeric date that reads two ways ("05/01/2027")
+  names both, unless another date in the letter or the weekday beside it settles the order. The note also shows when the
+  email leaves open when the time starts or who must act. A time counted from an event with no known date ("30 days after
+  the decision") gets a card with no date, last in the list, with the email's own words; the live agent's answer gets
+  that card from the same code (`withUndated()` in `web/engine/agent.js`). Anchor can still miss a deadline, and the
+  results say so.
 - **What happens to the rest:** anything else is dropped and counted. `bestMatch()` picks the engine date that fits
   the item's title (a window-opening item never takes the closing date), and `redate()` records "Rule engine set the
   date to … (model said …)" in the item. The same pass removes dollar figures the email never states and replaces CPT
   advice with the OPT item when the job starts after graduation.
 - **Why:** a fabricated citation or an off-by-one legal date is catastrophic and unauditable; code is
-  testable (265 tests), reproducible offline, and identical on the static link, so the demo cannot
+  testable (279 tests), reproducible offline, and identical on the static link, so the demo cannot
   give a different answer because the venue Wi-Fi died.
 
 ## 6. Testing
 
-`npm test` runs `node --test tests/*.test.mjs`: 13 files, 265 tests, all passing, exit code 0.
+`npm test` runs `node --test tests/*.test.mjs`: 13 files, 279 tests, all passing, exit code 0.
 
 | File | Tests | Covers |
 | ---- | ----- | ------ |
 | `tests/rules-engine.test.mjs` | 11 | OPT window, SEVIS address +10, travel signature, CPT, 20-hour limit, month-end clamp, Status Shield; the demo profile has no internship until the offer email arrives |
-| `tests/extract.test.mjs` | 32 | The offline extractor on the built-in samples, plus relative deadlines ("two weeks before you leave", "within 60 days of your program end") specific titles (CPT, OPT/I-765, tuition), and the same wording table as the server tests |
+| `tests/extract.test.mjs` | 39 | The offline extractor on the built-in samples, plus relative deadlines ("two weeks before you leave", "within 60 days of your program end") specific titles (CPT, OPT/I-765, tuition), and the same wording table as the server tests |
 | `tests/inbox-email.test.mjs` | 27 | Pasted emails: stated deadlines, titles from the email, dedupe, injection filter |
-| `tests/provenance.test.mjs` | 10 | Source quotes: which email sentence each card came from |
-| `tests/server.test.mjs` | 47 | The server gateway against a fake Qoder CLI: cache, fallback, busy limits, Origin and Host checks, date checks, and every row of `tests/fixtures/deadline-wording.mjs` (how letters word a deadline, and what must happen to it) |
+| `tests/provenance.test.mjs` | 11 | Source quotes: which email sentence each card came from |
+| `tests/server.test.mjs` | 50 | The server gateway against a fake Qoder CLI: cache, fallback, busy limits, Origin and Host checks, date checks, and every row of `tests/fixtures/deadline-wording.mjs` (how letters word a deadline, and what must happen to it) |
 | `tests/ai-tasks.test.mjs` | 18 | Answer checks for the brief, policy explanation, DSO email polish and What-if |
 | `tests/money-review.test.mjs` | 12 | Money plan checks |
 | `tests/ask.test.mjs` | 21 | Ask Anchor answers and citations |
 | `tests/documents.test.mjs` | 28 | My Documents |
 | `tests/travel.test.mjs` | 20 | Travel check |
 | `tests/calendar.test.mjs` | 12 | Calendar month view and grouping |
-| `tests/recorded-runs.test.mjs` | 11 | Replay of the recorded live runs on the static site |
-| `tests/i18n.test.mjs` | 16 | The Chinese interface |
+| `tests/recorded-runs.test.mjs` | 13 | Replay of the recorded live runs on the static site, and undated cards beside a live answer |
+| `tests/i18n.test.mjs` | 17 | The Chinese interface |
 
 ## 7. Demo-readiness review: where each item stands
 
@@ -196,7 +201,7 @@ A Qoder CLI review on Dec 4 listed ten demo risks. This is where each one stands
 | 3 | A live failure silently switched to the offline extractor | Fixed. The last trace step says why ("Live agent timed out, used offline extractor") |
 | 4 | Up to about 90 s of waiting if `qodercli` hangs | Still bounded, not shorter: the server stops the CLI at 85 s and the browser gives the whole run 95 s, keeping 5 s for the offline answer |
 | 5 | Live dates came from the model without a rule-engine check | Fixed. `crossCheckDates()` checks every live date (section 5) |
-| 6 | `npm test` exited 1 | Fixed. `npm test` exits 0 with 265 passing tests |
+| 6 | `npm test` exited 1 | Fixed. `npm test` exits 0 with 279 passing tests |
 | 7 | `qodercli` floats at `^1.1.106` and the CLI output parser is heuristic | Open. The parser is covered by the server tests against a fake Qoder CLI |
 | 8 | On the static link the watcher returned `[]` | Fixed. The static site serves the saved Federal Register snapshot (section 3) |
 | 9 | The server bound every interface | Fixed. `server.listen(PORT, "127.0.0.1")`, and POST requests must come from the app itself (Origin and Host checks) |

@@ -38,6 +38,13 @@ test("i18n: dates, counts and countdowns use Chinese patterns", () => {
   for (const [en, zh] of cases) assert.equal(translate(en), zh, en);
 });
 
+test("i18n: the note on an Inbox card is Chinese, and the email's words stay as written", () => {
+  assert.equal(translate('Check this date: the email counts it as "within 30 days after the decision".'), "请核对日期：邮件中的写法是“within 30 days after the decision”。");
+  assert.equal(translate('Check this date: "within 10 days" is counted from today, Dec 29.'), "请核对日期：“within 10 days”是从今天（12月29日）算起的。");
+  assert.equal(translate('Check this date: "05/01/2027" can mean Jan 5, 2027 or May 1, 2027.'), "请核对日期：“05/01/2027”可以指2027年1月5日或2027年5月1日。");
+  assert.ok(translated("Can't be saved without a date"));
+});
+
 test("i18n: whitespace around a string is kept and unknown text passes through", () => {
   assert.equal(translate("  Save  "), "  保存  ");
   assert.equal(translate("Some sentence the dictionary has never seen."), "Some sentence the dictionary has never seen.");
