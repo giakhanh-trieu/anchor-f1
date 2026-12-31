@@ -2,6 +2,7 @@
 import { RULES, RULE_BY_ID } from "../data/rules.js";
 import { addDays, addMonths, parseDate, fmt, todayISO, daysBetween, riskOf } from "./rules-engine.js";
 import { PERSONA } from "../data/persona.js";
+import { foreignDates } from "./ai-tasks.js";
 import { checkNote, relativeDeadlines } from "./relative-dates.js";
 
 const isoOrNull = (v) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
@@ -131,7 +132,7 @@ function splitSentences(text) {
 }
 
 function findDates(sentence) {
-  const found = [];
+  const found = foreignDates(sentence);
 
   let match;
   const iso = /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/g;
@@ -666,7 +667,7 @@ function planFor(mention, amount) {
     if (mention.action) {
       return {
         why: "Missing this employment deadline can cost you the job or your work authorization.",
-        steps: [`${mention.action} by ${mention.date}`, "Confirm the details with your employer", "Keep a written confirmation"],
+        steps: [mention.date ? `${mention.action} by ${mention.date}` : mention.action, "Confirm the details with your employer", "Keep a written confirmation"],
       };
     }
     return {
@@ -904,6 +905,7 @@ const LEAVE_US = /\b(?:depart|leave|exit)\b[^.]*?\bthe (?:u\.?\s?s|united states
 function relativeItems(relatives, mentions, anchors, ctx, today) {
   const items = [];
   const usedTrips = new Set();
+  const placed = [];
   const textTrip = mentions.find((mention) => mention.role === "travel")?.date || null;
   for (const original of relatives) {
     if (!TASK_CUE.test(original.sentence)) continue;
@@ -943,41 +945,43 @@ function relativeItems(relatives, mentions, anchors, ctx, today) {
     }.`;
     if (rel.kind === "trip") usedTrips.add(anchor);
     items.push(item);
+    placed.push(original);
   }
-  return { items, usedTrips };
+  return { items, usedTrips, placed };
 }
 
 // "Return the form within 10 days", counted from today. The whole text decides which times are the reader's (a wrapped
-// line loses its subject), and each sentence gives its own card. `unplaced` holds the wording of deadlines counted from
-// a date the email doesn't give: they get no card, because a date is never guessed, but the trace names them.
+// line loses its subject), and each sentence gives its own card. A deadline counted from a date the email doesn't give
+// ("30 days after the hearing") gets a card with no date, because a date is never guessed: `counted` has its wording.
 function fromTodayItems(input, sentences, relatives, ctx, today) {
   const whole = relativeDeadlines(input, today);
   const key = (found) => `${found.core} ${found.due || ""}`;
   const counted = new Map(whole.windows.map((found) => [key(found), found.sure]));
   const open = new Set(whole.elsewhere.map(key));
   const items = [];
-  const unplaced = [];
   for (const sentence of sentences.map((line) => line.replace(/\s+/g, " "))) {
-    if (TASK_CUE.test(sentence) && relatives.some((relative) => relative.sentence.replace(/\s+/g, " ") === sentence)) continue;
+    const done = relatives.filter((relative) => relative.sentence.replace(/\s+/g, " ") === sentence).map(({ rel }) => rel);
     const { windows, elsewhere } = relativeDeadlines(sentence, today);
-    unplaced.push(...elsewhere.filter((found) => open.has(key(found))).map((found) => found.wording));
     const category = classifySentence(sentence);
     // The 10-day address rule counts from the move, never from today.
     const matched = matchRule(sentence, category);
     const rule = matched?.id === "sevis-address" ? null : matched;
     const dated = findDates(sentence).length > 0;
-    for (const found of windows) {
-      const sure = counted.get(key(found)) && !/\baddress\b/i.test(sentence);
-      if (!found.limit || !counted.has(key(found)) || (dated && !sure)) continue;
-      const mention = { sentence, category, rule, amount: extractSentenceAmount(sentence), role: null, date: found.due };
+    const fromToday = windows.filter((found) => !found.anchored);
+    for (const found of [...fromToday, ...elsewhere.filter((e) => !fromToday.some((w) => w.index === e.index))]) {
+      if (done.some((rel) => found.index < rel.end && found.end > rel.index)) continue;
+      const sure = counted.get(key(found));
+      if (found.due ? !found.limit || !counted.has(key(found)) || (dated && !sure) : !open.has(key(found))) continue;
+      const mention = { sentence, category, rule, amount: extractSentenceAmount(sentence), role: null, date: found.due || null };
       const item = buildItem({ ...mention, action: actionTitle(sentence, found), described: describedTitle(sentence, found) }, ctx);
       delete item.stated;
+      if (!found.due) item.counted = found.wording;
       if (GENERIC_TITLES.has(item.title)) item.title = `Due ${found.wording}`;
       item.why = `${item.why} ${sure ? `Counted "${found.wording}" from today, ${today}.` : checkNote(found.wording)}`;
       items.push(item);
     }
   }
-  return { items, unplaced: [...new Set(unplaced)] };
+  return items;
 }
 
 // programEnd lets the extractor tell CPT from OPT and anchors "N days after your program end date"; plannedTrip
@@ -1055,9 +1059,9 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
     derived.items = derived.items.filter((item) => item.title !== LATE_SIGNATURE_TITLE);
     derived.count = derived.items.length;
   }
-  const soon = fromToday ? fromTodayItems(input, sentences, relatives, ctx, day) : { items: [], unplaced: [] };
-  derived.count += relative.items.length + soon.items.length;
-  const items = [...derived.items, ...relative.items, ...soon.items];
+  const soon = fromToday ? fromTodayItems(input, sentences, relative.placed, ctx, day) : [];
+  derived.count += relative.items.length + soon.length;
+  const items = [...derived.items, ...relative.items, ...soon];
   const offers = new Set();
   const hasSignatureAndTrip =
     mentions.some((mention) => mention.role === "signature") &&
@@ -1079,6 +1083,8 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
     const duringProgram = items.some((item) => /Get CPT authorized/.test(item.title));
     const start = mentions.find((mention) => mention.role === "start" && end && mention.date > end)?.date;
     if (!duringProgram) {
+      // "File CPT paperwork before your first day": the OPT card already answers it.
+      for (let i = items.length - 1; i >= 0; i--) if (items[i].counted && items[i].ruleId === "cpt-auth") items.splice(i, 1);
       for (const item of items) {
         if (item.ruleId !== "cpt-auth") continue;
         Object.assign(item, { ruleId: timing.id, source: timing.source, severity: timing.severity });
@@ -1097,22 +1103,18 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
   const unique = uniqueRichest(items, (item) => dedupeKeys(item));
 
   // A deadline that already passed (last year's tax date, a quoted old date) is not something to plan for.
-  for (let i = unique.length - 1; i >= 0; i--) if (unique[i].date < day) unique.splice(i, 1);
+  for (let i = unique.length - 1; i >= 0; i--) if (unique[i].date && unique[i].date < day) unique.splice(i, 1);
 
-  unique.sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
+  // A date that isn't known goes last.
+  unique.sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999") || a.title.localeCompare(b.title));
   unique.forEach((item, index) => {
     item.id = `agent-${index + 1}`;
   });
 
   const sentenceCount = new Set(mentions.map((mention) => mention.sentence)).size;
   const grounded = mentions.filter((mention) => mention.rule).length;
-  const critical = unique.filter((item) => riskOf(item, day) === "critical").length;
+  const critical = unique.filter((item) => item.date && riskOf(item, day) === "critical").length;
   const plan = planTrace(unique);
-
-  if (soon.unplaced.length) {
-    const named = soon.unplaced.slice(0, 3).map((wording) => `"${wording}"`).join(", ");
-    plan.write += ` Check the email for ${soon.unplaced.length === 1 ? "a deadline" : "deadlines"} it counts from a date it doesn't give: ${named}.`;
-  }
 
   const trace = [
     `Found ${mentions.length} dates in ${sentenceCount} sentences.`,
@@ -1129,9 +1131,10 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
 
 /* ---------- what the Inbox shows ---------- */
 
-// Two results are one deadline when they share a title or a rule on the same date.
+// Two results are one deadline when they share a title or a rule on the same date, or on the same unknown one.
 function dedupeKeys(item) {
-  return [`t|${item.title}|${item.date}`, ...(item.ruleId ? [`r|${item.ruleId}|${item.date}`] : [])];
+  const day = item.date || item.counted;
+  return [`t|${item.title}|${day}`, ...(item.ruleId ? [`r|${item.ruleId}|${day}`] : [])];
 }
 
 function richness(item) {
@@ -1276,16 +1279,18 @@ export function planTrace(items = []) {
     .map(([name, count]) => `${name} ${count}`)
     .join(", ");
   const steps = list.reduce((total, item) => total + (Array.isArray(item.steps) ? item.steps.length : 0), 0);
+  const undated = list.filter((item) => item.counted).length;
+  const dated = list.length - undated;
   return {
     classify: list.length
-      ? `Classified ${list.length} dated obligation${list.length === 1 ? "" : "s"}: ${summary}.`
+      ? `Classified ${dated} dated obligation${dated === 1 ? "" : "s"}${undated ? ` and ${undated} with no known date` : ""}: ${summary}.`
       : "No dated obligations to classify.",
     write: `Wrote ${steps} step${steps === 1 ? "" : "s"} across ${list.length} item${list.length === 1 ? "" : "s"} and sorted them by date.`,
   };
 }
 
 const PLAN_LINE = /^Wrote \d+ steps? across \d+ items? and sorted them by date\./;
-const CLASSIFY_LINE = /^(Classified \d+ dated obligations?: [^.]*\.|No dated obligations to classify\.)/;
+const CLASSIFY_LINE = /^(Classified \d+ dated obligations?(?: and \d+ with no known date)?: [^.]*\.|No dated obligations to classify\.)/;
 
 const CRITICAL_COUNT = /flagged \d+ critical risks?/;
 

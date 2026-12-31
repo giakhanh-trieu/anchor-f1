@@ -467,7 +467,10 @@ const UI = {
   "Already on your timeline.": "已经在你的时间线上。",
   "The agent is offline right now.": "智能体目前离线。",
   "Paste some text or pick a sample first.": "请先粘贴文本或选择一个示例。",
-  "No dated obligations found in that text.": "这段文本中没有找到有日期的义务。",
+  "No deadlines found in that text. Check the letter itself.": "这段文本中没有找到截止事项，请以信件原文为准。",
+  "Anchor can miss a deadline, so the letter itself is the authority.": "Anchor 可能会漏掉截止事项，请以信件原文为准。",
+  "Date not known": "日期未知",
+  "Needs a date": "需要日期",
   "The agent hit an error. Try again.": "智能体出错了，请重试。",
   "Everything is already on your timeline.": "所有事项都已在你的时间线上。",
 
@@ -1024,6 +1027,9 @@ const TEMPLATES = {
   // Inbox
   "Found {n} deadline.": "找到 {n} 个截止事项。",
   "Found {n} deadlines.": "找到 {n} 个截止事项。",
+  "Found {n} deadline. Its date depends on an event, so it isn't known.": "找到 {n} 个截止事项，其日期取决于某个事件，目前未知。",
+  "Found {n} deadlines. {n} depends on an event, so its date isn't known.": "找到 {n} 个截止事项，其中 {n} 个取决于某个事件，日期未知。",
+  "Found {n} deadlines. {n} depend on an event, so their dates aren't known.": "找到 {n} 个截止事项，其中 {n} 个取决于某个事件，日期未知。",
   "Added {n} item to your timeline.": "已将 {n} 项加入你的时间线。",
   "Added {n} items to your timeline.": "已将 {n} 项加入你的时间线。",
 
@@ -1294,6 +1300,7 @@ const TEMPLATES = {
   "{n} new": "{n} 项新内容",
   "{n} added": "已添加 {n} 项",
   "{n} already on your timeline": "{n} 项已在时间线上",
+  "{n} with no known date": "{n} 项日期未知",
   "Checked by code: model said {d} → rule engine set {d}": "代码核对：模型给出 {d} → 规则引擎改为 {d}",
   "Checked by code: same conclusion as the model, titled with the official rule. The model wrote": "代码核对：与模型结论一致，标题采用官方规则的表述。模型原文为",
   "Samples replay recorded Qoder runs": "示例会回放录制的 Qoder 运行",

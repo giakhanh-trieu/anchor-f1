@@ -2626,6 +2626,10 @@ html.sheet-open {
   color: var(--muted);
   font-size: 13px;
 }
+.results-limit {
+  margin: 0 0 var(--s3);
+  font-size: 13px;
+}
 .engine-act {
   display: flex;
   flex-wrap: wrap;

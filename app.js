@@ -556,14 +556,15 @@ function engineBadge({ time = false, extra = "" } = {}) {
 // New deadlines first, then the ones this run added, then the ones the timeline already had.
 const STATUS_RANK = { added: 1, "on-timeline": 2 };
 function resultSummary(timeline) {
-  const counts = { fresh: 0, added: 0, present: 0 };
+  const counts = { fresh: 0, added: 0, present: 0, undated: 0 };
   state.results.forEach((it, idx) => {
     const st = resultStatus(it, idx, timeline, state.resultAdded);
-    counts[st === "added" ? "added" : st === "on-timeline" ? "present" : "fresh"] += 1;
+    counts[st === "added" ? "added" : st === "on-timeline" ? "present" : st === "invalid" ? "undated" : "fresh"] += 1;
   });
   const parts = [];
   if (counts.fresh) parts.push(`${counts.fresh} new`);
   if (counts.added) parts.push(`${counts.added} added`);
+  if (counts.undated) parts.push(`${counts.undated} with no known date`);
   if (counts.present) parts.push(`${counts.present} already on your timeline`);
   return parts.length ? `<span class="res-summary">${parts.map((x) => `<span>${x}</span>`).join(" · ")}</span>` : "";
 }
@@ -624,10 +625,13 @@ function viewInbox() {
       state.results.length
         ? pending
           ? `<button class="btn btn-sm btn-primary" type="button" data-act="addall">${icon("plus", 14)}Add all to timeline</button>`
-          : `<button class="btn btn-sm" type="button" disabled>${icon("check", 14)}All on your timeline</button>`
+          : state.results.some((it) => isISO(it.date))
+            ? `<button class="btn btn-sm" type="button" disabled>${icon("check", 14)}All on your timeline</button>`
+            : ""
         : ""
     }
   </div>
+  <p class="muted results-limit">Anchor can miss a deadline, so the letter itself is the authority.</p>
   <div class="tl" id="results">
     ${
       state.results.length
@@ -706,7 +710,7 @@ function resultCard(found, idx, timeline) {
     <div class="datebox">${valid ? `<div class="m">${MONTHS[parseDate(it.date).getUTCMonth()]}</div><div class="d">${parseDate(it.date).getUTCDate()}</div>` : `<div class="m">TBD</div><div class="d">·</div>`}</div>
     <div style="min-width:0">
       <div class="item-title">${txt(it.title)}</div>
-      <div class="item-meta"><span class="when">${when(it.date)}</span>${riskPill(r)}${catPill(it.category)}</div>
+      <div class="item-meta"><span class="when">${it.counted ? "Date not known" : when(it.date)}</span>${it.counted ? `<span class="when" data-i18n-skip>${esc(it.counted)}</span>` : ""}${riskPill(r)}${catPill(it.category)}</div>
       ${act}
       ${notes.why ? `<p class="item-why">${txt(notes.why)}</p>` : ""}
       ${it.steps?.length ? `<ol class="steplist">${it.steps.map((s) => `<li>${txt(s)}</li>`).join("")}</ol>` : ""}
@@ -716,7 +720,7 @@ function resultCard(found, idx, timeline) {
     <div class="item-side">
       ${it.amount ? `<span class="amount">${money(it.amount)}</span>` : valid ? countdown(it.date) : "<span></span>"}
       <button class="btn btn-sm" type="button" data-add="${idx}" ${status !== "add" ? "disabled" : ""}>${
-        status === "added" ? `${icon("check", 14)}Added` : status === "on-timeline" ? `${icon("check", 14)}On timeline` : `${icon("plus", 14)}Add to timeline`
+        status === "added" ? `${icon("check", 14)}Added` : status === "on-timeline" ? `${icon("check", 14)}On timeline` : status === "invalid" ? "Needs a date" : `${icon("plus", 14)}Add to timeline`
       }</button>
     </div>
   </article>`;
@@ -1464,6 +1468,16 @@ function setTrace(i, patch) {
   fitTrace();
 }
 
+// "Found 3 deadlines.", and which of them the email counts from an event instead of giving a date.
+function foundText(results) {
+  if (!results.length) return "No deadlines found in that text. Check the letter itself.";
+  const undated = results.filter((it) => !isISO(it.date)).length;
+  const found = `Found ${results.length} deadline${results.length > 1 ? "s" : ""}.`;
+  if (!undated) return found;
+  if (results.length === 1) return `${found} Its date depends on an event, so it isn't known.`;
+  return `${found} ${undated === 1 ? "1 depends on an event, so its date isn't known." : `${undated} depend on an event, so their dates aren't known.`}`;
+}
+
 async function runAgent() {
   const box = $("#agentInput");
   const text = (box?.value || state.draft).trim();
@@ -1513,7 +1527,7 @@ async function runAgent() {
       );
       state.trace = state.trace.map((t, i) => ({ ...t, detail: details[i] }));
     }
-    toast(state.results.length ? `Found ${state.results.length} deadline${state.results.length > 1 ? "s" : ""}.` : "No dated obligations found in that text.");
+    toast(foundText(state.results));
   } catch (err) {
     console.warn("Agent run failed", err);
     state.trace = state.trace.map((t) => (t.status === "running" ? { ...t, status: "idle", detail: "Stopped" } : t));

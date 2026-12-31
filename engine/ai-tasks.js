@@ -47,6 +47,27 @@ export function keyFactsKept(before, after) {
   return terms && dates && [...names, ...ids].every((w) => after.includes(w));
 }
 
+// Written dates in Spanish ("15 de enero de 2027"), Vietnamese ("ngày 15 tháng 1", "ngày 15/1/2027") and Chinese
+// ("2027年1月15日"), and "15/1/2027", which can only be day first.
+const MONTHS_ES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+export function foreignDates(text) {
+  const out = [];
+  const add = (match, y, m, d) => {
+    if (m < 1 || m > 12 || d < 1 || d > 31 || out.some((o) => match.index < o.end && match.index + match[0].length > o.index)) return;
+    out.push({ index: match.index, end: match.index + match[0].length, y: y ? Number(y) : null, m: Number(m), d: Number(d) });
+  };
+  const es = (name) => MONTHS_ES.indexOf(name.toLowerCase().replace("setiembre", "septiembre")) + 1;
+  const names = `(${MONTHS_ES.join("|")}|setiembre)`;
+  const s = String(text);
+  for (const x of s.matchAll(new RegExp(`(?<![\\w/])(\\d{1,2}|primero)(?:\\.?º|ro)? de ${names}(?:,? (?:del? )?(\\d{4}))?(?!\\w)`, "gi"))) add(x, x[3], es(x[2]), Number(x[1]) || 1);
+  for (const x of s.matchAll(new RegExp(`(?<!\\w)${names} (\\d{1,2})(?:,? (?:del? )?(\\d{4}))?(?!\\w)`, "gi"))) add(x, x[3], es(x[1]), x[2]);
+  for (const x of s.matchAll(/(?:ngày )?(?<!\d)(\d{1,2}) tháng (\d{1,2})(?:,? năm (\d{4}))?(?! (?:ngày|tuần))(?!\d)/gi)) add(x, x[3], x[2], x[1]);
+  for (const x of s.matchAll(/ngày (\d{1,2})[/-](\d{1,2})(?:[/-](\d{4}))?(?!\d)/gi)) add(x, x[3], x[2], x[1]);
+  for (const x of s.matchAll(/(?:(\d{4}) ?年 ?)?(\d{1,2}) ?月 ?(\d{1,2}) ?[日号]/g)) add(x, x[1], x[2], x[3]);
+  for (const x of s.matchAll(/(?<![\d/])(1[3-9]|2\d|3[01])\/(\d{1,2})\/(\d{4})(?!\d)/g)) add(x, x[3], x[2], x[1]);
+  return out;
+}
+
 export function datesIn(text) {
   const s = String(text);
   const out = [];
@@ -57,6 +78,7 @@ export function datesIn(text) {
     taken.push([idx, idx + len]);
   };
   const free = (idx, len = 1) => !taken.some(([a, b]) => idx < b && idx + len > a);
+  for (const x of foreignDates(s)) add(x.m, x.d, x.y, x.index, x.end - x.index);
   for (const x of s.matchAll(/\b(\d{4})-(\d{2})-(\d{2})\b/g)) add(Number(x[2]), Number(x[3]), Number(x[1]), x.index, x[0].length);
   for (const x of s.matchAll(new RegExp(`\\b${MONTH_RE}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(\\d{4})\\b)?`, "gi")))
     if (free(x.index, x[0].length)) add(monthOf(x[1]), Number(x[2]), x[3] ? Number(x[3]) : null, x.index, x[0].length);
