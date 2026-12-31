@@ -1,5 +1,6 @@
 // Inbox provenance: the sentence of the pasted text that a result came from, with the date phrase located so the
 // card can highlight it. Pure and client-side, so it works the same for offline and live results.
+import { NO_STOP } from "./ai-tasks.js";
 
 const MONTH_NAMES = [
   ["january", "jan"], ["february", "feb"], ["march", "mar"], ["april", "apr"], ["may"], ["june", "jun"],
@@ -14,12 +15,13 @@ const MIN_SHARE = 0.4;
 
 const isISO = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
-/** Split pasted text into trimmed sentences: one per line break, then at ". " before a capital or digit ("U.S." is not an end). */
+const SENTENCE_END = new RegExp(`(?<=[A-Za-z0-9)\\]"”%][.!?])(?<!\\b[A-Z]\\.[A-Z]\\.)${NO_STOP}\\s+(?=[A-Z0-9"“(])`);
+/** Split pasted text into trimmed sentences: one per line break, then at ". " before a capital or digit ("U.S." and "Jan. 8" are not an end). */
 export function splitSentences(text) {
   return String(text || "")
     .replace(/\r\n?/g, "\n")
     .split(/\n+/)
-    .flatMap((line) => line.replace(/\s+/g, " ").split(/(?<=[A-Za-z0-9)\]"”%][.!?])(?<!\b[A-Z]\.[A-Z]\.)\s+(?=[A-Z0-9"“(])/))
+    .flatMap((line) => line.replace(/\s+/g, " ").split(SENTENCE_END))
     .map((s) => s.trim())
     .filter(Boolean);
 }
@@ -35,9 +37,11 @@ export function findDatePhrase(text, iso) {
     // Month first: "December 2", "Dec. 2nd, 2026"
     [new RegExp(`\\b(?:${names})\\.?\\s+${day}(?:st|nd|rd|th)?(?!\\d)(?:,?\\s+(\\d{4})\\b)?`, "gi"), 1],
     // Day first: "2 December 2026"
-    [new RegExp(`(?<![\\d/])${day}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:${names})\\b\\.?(?:,?\\s+(\\d{4})\\b)?`, "gi"), 1],
+    [new RegExp(`(?<![\\d/])${day}(?:st|nd|rd|th)?[\\s-]+(?:(?:day )?of\\s+)?(?:${names})\\b(?:\\.?,?[\\s-]+(\\d{4})\\b)?`, "gi"), 1],
     // U.S. numeric: "12/2", "12/02/2026", "12/2/26"
     [new RegExp(`(?<![\\d/])0?${m}/${day}(?:/(\\d{4}|\\d{2}))?(?![\\d/])`, "g"), 1],
+    // Day-first numeric: "02/12/2026", "2.12.2026"
+    [new RegExp(`(?<![\\d/])${day}([/.-])0?${m}\\1(\\d{4})(?![\\d/])`, "g"), 2],
     [new RegExp(`\\b${iso}\\b`, "g"), null],
   ];
   let best = null;

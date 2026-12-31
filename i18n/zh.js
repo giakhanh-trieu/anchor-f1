@@ -470,7 +470,7 @@ const UI = {
   "No deadlines found in that text. Check the letter itself.": "这段文本中没有找到截止事项，请以信件原文为准。",
   "Anchor can miss a deadline, so the letter itself is the authority.": "Anchor 可能会漏掉截止事项，请以信件原文为准。",
   "Date not known": "日期未知",
-  "Needs a date": "需要日期",
+  "Can't be saved without a date": "没有日期，无法保存",
   "The agent hit an error. Try again.": "智能体出错了，请重试。",
   "Everything is already on your timeline.": "所有事项都已在你的时间线上。",
 
@@ -1345,6 +1345,10 @@ const GREETING = { morning: "早上好", afternoon: "下午好", evening: "晚�
 const STATUS_WORD = { Ready: "就绪", "Needs attention": "需要关注", "Action needed": "需要处理", "Expires soon": "即将到期", "Needs action": "需要处理", "Not needed yet": "暂不需要" };
 
 export const PATTERNS = [
+  // The note on an Inbox card. The email's own words stay as written.
+  [/^Check this date: the email counts it as "(.+)"\.$/, (m) => `请核对日期：邮件中的写法是“${m[1]}”。`],
+  [/^Check this date: "(.+)" is counted from today, ([^"]+)\.$/, (m) => `请核对日期：“${m[1]}”是从今天（${zhDate(m[2])}）算起的。`],
+  [/^Check this date: "(.+)" can mean (.+) or ([^"]+)\.$/, (m) => `请核对日期：“${m[1]}”可以指${zhDate(m[2])}或${zhDate(m[3])}。`],
   [/^Good (morning|afternoon|evening), (.+)$/, (m) => `${GREETING[m[1]]}，${m[2]}`],
   [/^Hi (.+?)\. What do you want to know\?$/, (m) => `${m[1]}，你好！你想了解什么？`],
   [/^I answer from (\d+) official F-1 rules and your own dates\. If the rules don't cover it, I'll say so and point you to your DSO\.$/,

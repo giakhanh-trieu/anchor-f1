@@ -705,6 +705,8 @@ function resultCard(found, idx, timeline) {
   const prov = provenance(found, it);
   const act = engineAction(found);
   if (act) notes.why = notes.why.replace(SET_DATE_NOTE, "").replace(REPLACED_NOTE, "").trim();
+  // "Check this date: …" gets its own line, which the Chinese interface translates.
+  const [, why = "", note = ""] = /^([\s\S]*?)\s*(Check this date: [\s\S]*)?$/.exec(notes.why) || [];
   return `
   <article class="item r-${r}">
     <div class="datebox">${valid ? `<div class="m">${MONTHS[parseDate(it.date).getUTCMonth()]}</div><div class="d">${parseDate(it.date).getUTCDate()}</div>` : `<div class="m">TBD</div><div class="d">·</div>`}</div>
@@ -712,16 +714,21 @@ function resultCard(found, idx, timeline) {
       <div class="item-title">${txt(it.title)}</div>
       <div class="item-meta"><span class="when">${it.counted ? "Date not known" : when(it.date)}</span>${it.counted ? `<span class="when" data-i18n-skip>${esc(it.counted)}</span>` : ""}${riskPill(r)}${catPill(it.category)}</div>
       ${act}
-      ${notes.why ? `<p class="item-why">${txt(notes.why)}</p>` : ""}
+      ${why ? `<p class="item-why">${txt(why)}</p>` : ""}
+      ${note ? `<p class="item-check term-skip">${txt(note)}</p>` : ""}
       ${it.steps?.length ? `<ol class="steplist">${it.steps.map((s) => `<li>${txt(s)}</li>`).join("")}</ol>` : ""}
       ${prov}
       <div class="item-foot">${inboxSource(it, Boolean(prov))}${checked ? `<span class="src src-checked" title="The rule engine read the same date from this email or your profile">${icon("check", 13)}Date checked</span>` : ""}${it.ruleId && RULE_BY_ID[it.ruleId] ? `<span class="faint" style="font-size:12px">Rule: ${esc(RULE_BY_ID[it.ruleId].title)}</span>` : ""}</div>
     </div>
     <div class="item-side">
       ${it.amount ? `<span class="amount">${money(it.amount)}</span>` : valid ? countdown(it.date) : "<span></span>"}
-      <button class="btn btn-sm" type="button" data-add="${idx}" ${status !== "add" ? "disabled" : ""}>${
-        status === "added" ? `${icon("check", 14)}Added` : status === "on-timeline" ? `${icon("check", 14)}On timeline` : status === "invalid" ? "Needs a date" : `${icon("plus", 14)}Add to timeline`
-      }</button>
+      ${
+        status === "invalid"
+          ? '<span class="item-nodate">Can\'t be saved without a date</span>'
+          : `<button class="btn btn-sm" type="button" data-add="${idx}" ${status !== "add" ? "disabled" : ""}>${
+              status === "added" ? `${icon("check", 14)}Added` : status === "on-timeline" ? `${icon("check", 14)}On timeline` : `${icon("plus", 14)}Add to timeline`
+            }</button>`
+      }
     </div>
   </article>`;
 }
