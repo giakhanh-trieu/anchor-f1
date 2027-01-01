@@ -117,7 +117,7 @@ export const RULES = [
     id: "cpt-timing",
     title: "CPT only before your program end date",
     category: "employment",
-    severity: "high",
+    severity: "critical",
     summary: "CPT must happen before the program end date on your I-20, so a job that starts after graduation needs post-completion OPT instead.",
     quote: "Occurs before a student's program end date on the Form I-20",
     source: { label: "Study in the States (DHS)", url: SITS_CPT_REMINDERS, status: "verified" },

@@ -288,7 +288,7 @@ export function mount(root, ctx) {
       ctx.saveDocuments(documents);
     }
     results.innerHTML = resultsHTML(ctx, documents, trip, { pop: true });
-    live.textContent = r.error ? r.error : `${VERDICTS[r.verdict].kicker}. ${r.headline}. ${r.summary.passed} checks passed, ${r.summary.toFix} to fix.`;
+    live.textContent = r.error ? r.error : `${VERDICTS[r.verdict].kicker}. ${r.headline}. ${r.summary.passed} ${r.summary.passed === 1 ? "check" : "checks"} passed, ${r.summary.toFix} to fix.`;
   }
 
   function openEmail() {

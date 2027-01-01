@@ -8,7 +8,7 @@ import { hasEntry, initI18n, langButton } from "./i18n/index.js";
 import { annotate } from "./glossary.js";
 import { AI_SETTINGS } from "./engine/ai-tasks.js";
 import { recordedLabel, recordedDay, RECORDED_TITLE, STATIC_BADGE, STATIC_BADGE_TITLE } from "./engine/replay.js";
-import { sameDeadline, timelineMatch, shownItem, retraceForShown, uniqueShown, resultStatus, addAllPlan, readableRuleIds, engineNotes } from "./engine/extract.js";
+import { sameDeadline, timelineMatch, shownItem, retraceForShown, checkedTrace, SET_DATE_NOTE, REPLACED_NOTE, uniqueShown, resultStatus, addAllPlan, readableRuleIds, engineNotes } from "./engine/extract.js";
 import { sourceSentence } from "./engine/provenance.js";
 import { moneySplit } from "./engine/money-review.js";
 
@@ -90,11 +90,15 @@ function introHidden() {
   }
 }
 function introStrip() {
+  const engine =
+    state.agent?.NO_SERVER === false
+      ? "Built with Qoder, and the agent runs on Qoder's MiniMax-M4 model."
+      : "Built with Qoder. In this public demo the samples replay recorded MiniMax-M4 runs, and code in your browser reads any text you paste.";
   const clock = LIVE_CLOCK ? "the clock is live" : `the date is set to ${utcDate(DEMO_TODAY, { month: "short", day: "numeric", year: "numeric" })}`;
   return `<section class="intro term-skip" aria-label="About Anchor">
     <div class="intro-copy">
       <p class="intro-lead">Anchor is an AI agent that keeps F-1 international students in status.</p>
-      <p class="intro-sub">It reads school, tax and job emails, checks every date against official rules, and turns them into a plan with a source for each step. Built with Qoder, and the agent runs on Qoder's MiniMax-M4 model.</p>
+      <p class="intro-sub">It reads school, tax and job emails, checks dates against official F-1 rules, and turns them into a plan. ${engine}</p>
       <p class="intro-demo">Demo: Mei Lin is a fictional student and ${esc(clock)}. Your changes stay in this browser. <button class="link-btn" type="button" data-act="demo-reset">Reset demo</button></p>
     </div>
     <div class="intro-actions">
@@ -209,10 +213,11 @@ const state = {
   draft: "",
   running: false,
   trace: STEP_NAMES.map(() => ({ status: "idle", detail: "" })),
+  finished: false,
   results: [],
   resultAdded: new Set(),
   watch: [...WATCH_SEED],
-  lastScan: new Date(),
+  lastScan: null,
   scanning: false,
   moneyReview: null,
   aiBrief: null,
@@ -329,7 +334,10 @@ function toggleDone(id, on) {
 /* ---------- toasts ---------- */
 function toast(msg, kind = "ok", action = null) {
   const host = $("#toasts");
+  // The same message again replaces the one on screen instead of stacking under it.
+  for (const old of $$(".toast", host)) if (old.dataset.msg === msg) old.remove();
   const el = document.createElement("div");
+  el.dataset.msg = msg;
   el.className = "toast" + (kind === "error" ? " error" : "");
   el.innerHTML = `${icon(kind === "error" ? "alert" : "check")}<span>${esc(msg)}</span>${
     action ? `<a class="toast-link" href="${esc(action.href)}" data-act="${esc(action.act)}">${esc(action.label)}</a>` : ""
@@ -394,6 +402,9 @@ function viewToday() {
   const open = items.filter((i) => !i.done);
   const shield = statusShield(items, TODAY);
   const score = shield.score;
+  // Five rows fit the card; the rest share one, so the rows always add up to what the ring is missing.
+  const listed = shield.reasons.length > 5 ? shield.reasons.slice(0, 4) : shield.reasons;
+  const rest = shield.reasons.slice(listed.length).reduce((n, r) => n + r.penalty, 0);
   const ringC = score >= 80 ? "var(--accent)" : score >= 60 ? "var(--amber)" : "var(--red)";
   const stateTxt = score >= 80 ? "Steady" : score >= 60 ? "Needs attention" : "At risk";
   const C = 2 * Math.PI * 60;
@@ -423,7 +434,7 @@ function viewToday() {
       <p class="sub">${crit.length ? `${crit.length} deadline${crit.length > 1 ? "s" : ""} could affect your visa status soon. Everything else is on track.` : "Nothing status-critical in the next two weeks."}</p>
     </div>
     <div class="chips">
-      <button class="btn" type="button" data-act="ics" title="Downloads a calendar file you can import into Google Calendar">${icon("calendar")}Add to Google Calendar</button>
+      <button class="btn" type="button" data-act="ics" title="You can import this file into Google Calendar, Apple Calendar or Outlook">${icon("download")}Download calendar file (.ics)</button>
       <a class="btn btn-primary" href="#inbox">${icon("inbox")}Read an email with the agent</a>
     </div>
   </header>
@@ -442,19 +453,10 @@ function viewToday() {
         </div>
         <div class="shield-body">
           <div class="shield-state" style="color:${ringC}">${stateTxt}</div>
-          <div class="shield-note">${shield.reasons.length ? "What is pulling your score down:" : "No open critical items in the next 60 days."}</div>
-          <ul class="reasons">${shield.reasons
-            .map((r, i, all) => {
-              // Small risks are not listed one by one, so their total gets its own row. A gap of one point is only
-              // rounding, which goes into the last row so the list always adds up to the score.
-              const gap = 100 - score - all.reduce((n, x) => n + x.penalty, 0);
-              const pen = i === all.length - 1 && Math.abs(gap) <= 1 ? r.penalty + gap : r.penalty;
-              return `<li><span>${txt(r.title)}</span><span class="pen">−${pen}</span></li>`;
-            })
-            .join("")}${(() => {
-            const rest = 100 - score - shield.reasons.reduce((n, r) => n + r.penalty, 0);
-            return rest > 1 ? `<li class="reasons-rest"><span>Other open deadlines</span><span class="pen">−${rest}</span></li>` : "";
-          })()}</ul>
+          <div class="shield-note">${shield.reasons.length ? "What is pulling your score down:" : "No open status deadlines in the next 60 days."}</div>
+          <ul class="reasons">${listed.map((r) => `<li><span>${txt(r.title)}</span><span class="pen">−${r.penalty}</span></li>`).join("")}${
+            rest ? `<li class="reasons-rest"><span>Other status deadlines</span><span class="pen">−${rest}</span></li>` : ""
+          }</ul>
         </div>
       </div>
     </div>
@@ -587,7 +589,7 @@ function viewInbox() {
       <h1>Agent Inbox</h1>
       <p class="sub">The agent extracts every dated obligation, grounds it in official F-1 rules, and turns it into steps on your timeline.</p>
     </div>
-    ${state.results.length && !state.running ? "" : badge}
+    ${state.finished && !state.running ? "" : badge}
   </header>
   ${
     missing && state.agentLoaded
@@ -615,15 +617,16 @@ function viewInbox() {
       </div>
     </div>
     <div class="card">
-      <div class="card-head"><h2>What the agent does</h2><span class="hint">${state.running ? `Working <span class="tnum" id="elapsed">${elapsedText()}</span>` : state.results.length ? "Finished" : "Waiting for input"}</span></div>
+      <div class="card-head"><h2>What the agent does</h2><span class="hint">${state.running ? `Working <span class="tnum" id="elapsed">${elapsedText()}</span>` : state.finished ? "Finished" : "Waiting for input"}</span></div>
       ${state.running ? `<div class="run-progress" aria-hidden="true"><span></span></div>` : ""}
       <ol class="trace" id="trace">${state.trace.map((t, i) => traceRow(t, i)).join("")}</ol>
+      ${state.finished && (state.lastRecorded || state.engine === "qoder") ? `<p class="muted results-limit zh-only">Text the model wrote stays in English.</p>` : ""}
     </div>
   </div>
   <div class="section-head" id="results-head">
     <div class="results-title">
       <h2 tabindex="-1">Results ${state.results.length ? `<span class="faint tnum" style="font-weight:500">· ${state.results.length}</span>` : ""}</h2>
-      ${state.results.length && !state.running ? `${resultSummary(timeline)}${engineBadge({ time: true, extra: "engine-sm" })}` : ""}
+      ${state.finished && !state.running ? `${resultSummary(timeline)}${engineBadge({ time: true, extra: "engine-sm" })}` : ""}
     </div>
     ${
       state.results.length
@@ -636,6 +639,7 @@ function viewInbox() {
     }
   </div>
   <p class="muted results-limit">Anchor can miss a deadline, so the letter itself is the authority.</p>
+  ${state.results.some((it) => modelWords(it, shownItem(it, timeline))) ? `<p class="muted results-limit zh-only">Text the model wrote stays in English.</p>` : ""}
   <div class="tl" id="results">
     ${
       state.results.length
@@ -646,7 +650,9 @@ function viewInbox() {
             .join("")
         : state.running
           ? `<div class="skel-wrap" aria-live="polite"><p class="muted skel-note"><span class="spinner"></span>${live ? "The Qoder agent is reading your text. Live runs usually take 15 to 60 seconds." : "Reading your text."}</p>${[0, 1].map(() => `<div class="item skel"><div class="datebox"></div><div><div class="sk sk-t"></div><div class="sk sk-m"></div><div class="sk sk-l"></div></div></div>`).join("")}</div>`
-          : empty(missing ? "offline" : "inbox", missing ? "Agent offline" : "No results yet", missing ? "Results appear here once the agent is connected." : "Pick a sample above or paste your own text, then run the agent.")
+          : state.finished
+            ? empty("check", "No deadline found in this text", "Check the letter itself: Anchor can miss a deadline.")
+            : empty(missing ? "offline" : "inbox", missing ? "Agent offline" : "No results yet", missing ? "Results appear here once the agent is connected." : "Pick a sample above or paste your own text, then run the agent.")
     }
   </div>`;
 }
@@ -680,17 +686,19 @@ function traceRow(t, i) {
 // sameDeadline, timelineMatch and shownItem live in engine/extract.js, so the trace counts the same cards.
 // What the rule engine changed in the model's answer, read from the agent's own "why" (it survives a timeline match,
 // which replaces the card's text with the timeline's). Shown as one visible line so the check is never hidden.
-const SET_DATE_NOTE = /\s*Rule engine set the date to (\d{4}-\d\d-\d\d) \(model said (\d{4}-\d\d-\d\d)\)\./;
-const REPLACED_NOTE = /\s*Rule engine replaced the model's "([^"]+)"\.?/;
 function engineAction(found) {
   const why = String(found?.why || "");
   const d = why.match(SET_DATE_NOTE);
   if (d) return `<p class="engine-act">${icon("check", 13)}<span>Checked by code: model said ${esc(shortDate(d[2]))} → rule engine set ${esc(shortDate(d[1]))}</span></p>`;
   const r = why.match(REPLACED_NOTE);
   if (r)
-    return `<p class="engine-act">${icon("check", 13)}<span>Checked by code: same conclusion as the model, titled with the official rule. The model wrote</span> <q class="engine-was term-skip" data-i18n-skip>${esc(r[1])}</q></p>`;
+    return `<p class="engine-act">${icon("check", 13)}<span>Checked by code: the rule engine wrote this card. The model's title was</span> <q class="engine-was term-skip" data-i18n-skip>${esc(r[1])}</q></p>`;
   return "";
 }
+
+// Whether the card's explanation and steps are the model's own, not the timeline's or the rule engine's.
+const modelWords = (found, shown) =>
+  Boolean(state.lastRecorded || state.engine === "qoder") && !found.counted && shown.why === found.why && !SET_DATE_NOTE.test(found.why) && !REPLACED_NOTE.test(found.why);
 
 function resultCard(found, idx, timeline) {
   const match = timelineMatch(found, timeline);
@@ -710,9 +718,9 @@ function resultCard(found, idx, timeline) {
   const act = engineAction(found);
   if (act) notes.why = notes.why.replace(SET_DATE_NOTE, "").replace(REPLACED_NOTE, "").trim();
   // "Check this date: …" gets its own line, which the Chinese interface translates.
-  const [, why = "", note = ""] = /^([\s\S]*?)\s*((?:Check this date: |The email gives ")[\s\S]*)?$/.exec(notes.why) || [];
-  // The model's own words stay as written; the browser extractor's explanations have Chinese entries.
-  const asWritten = (state.lastRecorded || state.engine === "qoder") && !found.counted ? " data-i18n-skip" : "";
+  const [, why = "", note = ""] = /^([\s\S]*?)\s*((?:Check this date: |The email gives "|The email says this date |This date has passed\.)[\s\S]*)?$/.exec(notes.why) || [];
+  // The model's own words stay as written. The timeline's, the rule engine's and the browser's have Chinese entries.
+  const asWritten = modelWords(found, it) ? " data-i18n-skip" : "";
   // A title the app writes itself has a Chinese entry; one made of the email's words stays as written.
   const ownWords = hasEntry(it.title) ? "" : " data-i18n-skip";
   return `
@@ -720,10 +728,10 @@ function resultCard(found, idx, timeline) {
     <div class="datebox">${valid ? `<div class="m">${MONTHS[parseDate(it.date).getUTCMonth()]}</div><div class="d">${parseDate(it.date).getUTCDate()}</div>` : `<div class="m">TBD</div><div class="d">·</div>`}</div>
     <div style="min-width:0">
       <div class="item-title"${ownWords}>${txt(it.title)}</div>
-      <div class="item-meta"><span class="when">${it.counted ? "Date not known" : when(it.date)}</span>${it.counted ? `<span class="when" data-i18n-skip>${esc(it.counted)}</span>` : ""}${riskPill(r)}${catPill(it.category)}</div>
+      <div class="item-meta"><span class="when">${it.counted ? "Date not known" : when(it.date)}</span>${riskPill(r)}${catPill(it.category)}</div>
       ${act}
       ${why ? `<p class="item-why"${asWritten}>${txt(why)}</p>` : ""}
-      ${(note ? note.split(/ (?=Check this date: |The email gives ")/) : []).map((n) => `<p class="item-check term-skip">${txt(n)}</p>`).join("")}
+      ${(note ? note.split(/ (?=Check this date: |The email gives "|The email says this date |This date has passed\.)/) : []).map((n) => `<p class="item-check term-skip">${txt(n)}</p>`).join("")}
       ${it.steps?.length ? `<ol class="steplist"${asWritten}>${it.steps.map((s) => `<li>${txt(s)}</li>`).join("")}</ol>` : ""}
       ${prov}
       <div class="item-foot">${inboxSource(it, Boolean(prov))}${checked ? `<span class="src src-checked" title="The rule engine read the same date from this email or your profile">${icon("check", 13)}Date checked</span>` : ""}${it.ruleId && RULE_BY_ID[it.ruleId] ? `<span class="faint" style="font-size:12px">Rule: ${esc(RULE_BY_ID[it.ruleId].title)}</span>` : ""}</div>
@@ -761,7 +769,8 @@ function provenance(found, shown) {
   const s = p.sentence;
   const quote = p.start >= 0 ? `${esc(s.slice(0, p.start))}<mark>${esc(s.slice(p.start, p.end))}</mark>${esc(s.slice(p.end))}` : esc(s);
   // A quote that states the card's date proves it; one that doesn't is only the basis the date was worked out from.
-  const label = p.start >= 0 ? "From the email:" : found.dateChecked ? "Date worked out by the rule engine from:" : "Related line in the email:";
+  const workedOut = found.dateChecked && !REPLACED_NOTE.test(found.why) && /\d|\b(?:days?|weeks?|months?)\b/.test(s);
+  const label = p.start >= 0 ? "From the email:" : workedOut ? "Date worked out by the rule engine from:" : "Related line in the email:";
   return `<p class="prov"><span class="prov-label">${label}</span> <q class="prov-quote term-skip" data-i18n-skip>${quote}</q></p>`;
 }
 
@@ -1189,22 +1198,33 @@ function viewWatch() {
   if (state.aiBrief && state.aiBrief.sig !== itemsSig()) state.aiBrief = null;
   const list = scoredWatch();
   const brief = morningBrief();
+  const saved = state.agent?.NO_SERVER || Boolean(state.watchSnapshotAt && !state.lastScan);
   return `
   <header class="page-head">
     <div>
       <p class="eyebrow">Watcher</p>
       <h1>Watcher</h1>
-      <p class="sub">Anchor scans the Federal Register for F-1 and OPT changes and scores each one against your profile.</p>
+      <p class="sub">${
+        saved
+          ? "Federal Register updates on F-1 and OPT from a saved scan, each scored against your profile."
+          : "Anchor scans the Federal Register for F-1 and OPT changes and scores each one against your profile."
+      }</p>
     </div>
     <div class="scanline">
       <span class="tnum">${
-        state.agent?.NO_SERVER
+        saved
           ? state.watchSnapshotAt
-            ? `Snapshot from ${new Date(state.watchSnapshotAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/Los_Angeles" })}`
+            ? `Snapshot from ${snapshotDay(state.watchSnapshotAt)}`
             : "Saved snapshot"
-          : `Last scan: ${state.lastScan.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`
+          : state.lastScan
+            ? `Last scan: ${state.lastScan.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`
+            : "Not scanned yet"
       }</span>
-      <button class="btn" type="button" data-act="scan" ${state.scanning ? "disabled" : ""}>${state.scanning ? `<span class="spinner"></span>Scanning` : `${icon("refresh")}Scan now`}</button>
+      <button class="btn" type="button" data-act="scan" ${state.scanning ? "disabled" : ""}>${
+        state.scanning
+          ? `<span class="spinner"></span>${state.agent?.NO_SERVER ? "Loading" : "Scanning"}`
+          : `${icon("refresh")}${state.agent?.NO_SERVER ? "Reload snapshot" : "Scan now"}`
+      }</button>
     </div>
   </header>
   <div class="card brief" style="margin-bottom:var(--s4)">
@@ -1248,7 +1268,7 @@ function viewWatch() {
       </article>`,
             )
             .join("")
-        : empty("watch", "No updates", "Scan again later.")
+        : empty("watch", "No updates", "Try again later.")
     }
   </div>`;
 }
@@ -1259,7 +1279,7 @@ function renderAiStats() {
   const cell = (v) => (st ? `<span class="tnum">${v ?? "—"}</span>` : `<span class="faint">—</span>`);
   return `<div class="card-head"><h2>${st ? `${esc(st.model)} · ${st.engine === "qoder" ? "live" : "offline right now"}` : "MiniMax-M4 through the Qoder CLI"}</h2>
       <button class="btn btn-sm" type="button" data-act="ai-stats">${icon("refresh")}Refresh</button></div>
-    <p class="item-why" style="margin-top:0">Each feature gets its own reasoning effort and output cap, so short writing tasks stay fast and extraction gets more thought. Identical requests are cached for 15 minutes. Every reply is checked against your data; a reply that fails the checks is replaced by the offline answer and counted below.</p>
+    <p class="item-why" style="margin-top:0">Each feature gets its own reasoning effort and output cap, so short writing tasks stay fast and extraction gets more thought. Identical requests are cached for 15 minutes. Every reply is checked against your data; a reply that fails the checks is replaced by the offline answer.</p>
     <div class="ai-table-wrap"><table class="ai-table">
       <thead><tr><th scope="col">Feature</th><th scope="col">Effort</th><th scope="col">Output cap</th>${st ? `<th scope="col">Live calls</th><th scope="col">Avg time</th><th scope="col">Cached</th><th scope="col">Corrected</th><th scope="col">Offline</th>` : ""}</tr></thead>
       <tbody>${AI_SETTINGS.map((s) => {
@@ -1275,21 +1295,21 @@ function renderAiStats() {
     ${dateChecksBlock(state.recordedDates)}`;
 }
 
-// The rule engine's record on real model output: every deadline from the recorded live Agent Inbox runs, counted.
+// The rule engine's record on real model output: every deadline from the recorded Agent Inbox runs, counted.
 function dateChecksBlock(d) {
   if (!d || !d.total) return "";
   const cell = (n, label) => `<div class="dc-cell"><span class="dc-num tnum">${n}</span><span class="dc-label">${label}</span></div>`;
   return `<div class="date-checks">
       <h3>AI reads, code checks: the record</h3>
-      <p class="item-why">In ${d.runs} recorded live Agent Inbox runs, MiniMax-M4 returned ${d.total} deadlines. The rule engine checked every date before it reached the timeline.</p>
+      <p class="item-why">In ${d.runs} recorded Agent Inbox runs, MiniMax-M4 returned ${d.total} deadlines. The rule engine checked every date before it reached the timeline.</p>
       <div class="dc-row">${cell(d.confirmed, "matched an official rule")}${cell(d.corrected, "corrected by the rule engine")}${cell(d.stated, "stated in the email itself")}${cell(d.dropped, "dropped: no rule or email backs it")}</div>
     </div>`;
 }
 
-// On the public copy: say that the built-in samples replay recorded live runs, with their real count, time and date.
+// On the public copy: say that the built-in samples replay recorded runs, with their real count, time and date.
 function recordedStatsLine(rs) {
   if (!rs) return "Live call stats appear when Anchor runs with its Qoder server. This public copy runs offline in your browser.";
-  return `Live call stats appear when Anchor runs with its Qoder server. On this public copy, the built-in samples replay ${rs.count} recorded live runs (${esc(rs.model)} through the Qoder CLI, ${(rs.avgMs / 1000).toFixed(1)} s on average, recorded ${recordedDay(rs.last)}). Anything you type runs in your browser.`;
+  return `Live call stats appear when Anchor runs with its Qoder server. On this public copy, the built-in samples replay ${rs.count} recorded runs (${esc(rs.model)} through the Qoder CLI, ${(rs.avgMs / 1000).toFixed(1)} s on average, recorded ${recordedDay(rs.last)}). Anything you type runs in your browser.`;
 }
 
 async function loadAiStats() {
@@ -1324,11 +1344,11 @@ function viewAbout() {
     <div>
       <p class="eyebrow">How it's built</p>
       <h1>How it's built</h1>
-      <p class="sub">Every deadline is grounded in a cited rule. The model reads; a deterministic rule engine does the date math, so the dates are never hallucinated.</p>
+      <p class="sub">The model reads; a deterministic rule engine does the date math. Dates from F-1 rules are computed by code, and other dates are quoted from the email.</p>
     </div>
   </header>
   <div class="card">
-    <div class="card-head"><h2>Agent pipeline</h2><span class="hint">The same steps run live on Qoder or offline</span></div>
+    <div class="card-head"><h2>Agent pipeline</h2><span class="hint">The same five steps, with the Qoder model or in your browser</span></div>
     <div class="pipeline">
       ${nodes
         .map(
@@ -1339,14 +1359,15 @@ function viewAbout() {
     </div>
   </div>
   <section class="grid g-3" style="margin-top:var(--s4)">
-    <div class="card"><h3>Qoder agent (live)</h3><p class="item-why">With the local server running, ${AI_SETTINGS.length} features call MiniMax-M4 through the Qoder CLI in headless mode. Each returns strict JSON that Anchor checks against your own data before showing it.</p></div>
-    <div class="card"><h3>In-browser agent</h3><p class="item-why">On the public static link, a deterministic in-browser extractor produces the same schema, so the demo never breaks.</p></div>
+    <div class="card"><h3>Qoder agent (local server)</h3><p class="item-why">With the local server running, ${AI_SETTINGS.length} features call MiniMax-M4 through the Qoder CLI in headless mode. Each returns strict JSON that Anchor checks against your own data before showing it.</p></div>
+    <div class="card"><h3>In-browser agent</h3><p class="item-why">On the public link, the samples replay recorded runs, and code in your browser reads any text you paste into the same format.</p></div>
     <div class="card"><h3>Rule library</h3><p class="item-why">${Object.keys(RULE_BY_ID).length} F-1 rules with source links, each marked verified or check with your DSO.</p></div>
   </section>
-  <div class="section-head"><h2>Live AI on Qoder</h2><span class="faint" style="font-size:12.5px">One gateway for every model call</span></div>
+  <div class="section-head"><h2>AI on Qoder</h2><span class="faint" style="font-size:12.5px">One gateway for every model call</span></div>
   <div class="card" id="aistats">${renderAiStats()}</div>
   <div class="section-head"><h2>Built with Qoder</h2><span class="faint" style="font-size:12.5px">Prompt log from the build</span></div>
-  <div class="card" id="qlog">${renderLog()}</div>`;
+  <div class="card" id="qlog">${renderLog()}</div>
+  <p class="repo-link"><a href="https://github.com/giakhanh-trieu/anchor-f1" target="_blank" rel="noopener">Source code on GitHub${icon("external", 13)}</a></p>`;
 }
 
 function renderLog() {
@@ -1463,7 +1484,8 @@ function revealResults() {
     const head = $("#results-head");
     if (!head) return;
     head.scrollIntoView({ behavior: motion(), block: "start" });
-    if (!document.activeElement || document.activeElement === document.body) head.querySelector("h2")?.focus({ preventScroll: true });
+    // The keyboard goes where the page went: the next Tab reaches the first card, not the samples above.
+    head.querySelector("h2")?.focus({ preventScroll: true });
   });
 }
 
@@ -1506,6 +1528,7 @@ async function runAgent() {
   state.draft = text;
   state.running = true;
   state.results = [];
+  state.finished = false;
   state.resultsText = text;
   state.resultAdded = new Set();
   state.lastRecorded = null;
@@ -1531,17 +1554,20 @@ async function runAgent() {
     else state.engine = res?.engine || state.engine;
     // One card per deadline: two results that land on the same rule and date, or the same timeline entry, merge.
     state.results = Array.isArray(res?.items) ? uniqueShown(res.items, allItems()) : [];
+    state.finished = true;
     state.trace = state.trace.map((t) => ({ ...t, status: "done" }));
     // Count the offline trace from the cards as rendered (after the timeline merge), so its numbers match the screen.
-    if (res?.engine !== "qoder") {
-      const timeline = allItems();
-      const details = retraceForShown(
-        state.trace.map((t) => t.detail),
-        state.results.map((it) => shownItem(it, timeline)),
-        TODAY,
-      );
-      state.trace = state.trace.map((t, i) => ({ ...t, detail: details[i] }));
-    }
+    const timeline = allItems();
+    const lines = state.trace.map((t, i) => res?.trace?.[i] ?? t.detail);
+    const details =
+      res?.engine === "qoder"
+        ? checkedTrace(lines, res.items, timeline, TODAY)
+        : retraceForShown(
+            lines,
+            state.results.map((it) => shownItem(it, timeline)),
+            TODAY,
+          );
+    state.trace = state.trace.map((t, i) => ({ ...t, detail: details[i] }));
     toast(foundText(state.results));
   } catch (err) {
     console.warn("Agent run failed", err);
@@ -1553,10 +1579,19 @@ async function runAgent() {
     state.runStart = 0;
     if (route() === "inbox") {
       render();
-      if (state.results.length) revealResults();
+      if (state.finished) revealResults();
     }
   }
 }
+
+// A list with a save date is the file published with the page, so it never counts as a scan. Returns that date.
+function noteScan(list) {
+  const savedAt = list.find((f) => f?.snapshotAt)?.snapshotAt;
+  if (savedAt) state.watchSnapshotAt = savedAt;
+  else if (list.length) state.lastScan = new Date();
+  return savedAt;
+}
+const snapshotDay = (iso) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/Los_Angeles" });
 
 async function scan() {
   if (state.scanning) return;
@@ -1565,18 +1600,21 @@ async function scan() {
   let added = 0;
   try {
     const fresh = state.agent?.fetchWatch ? await state.agent.fetchWatch() : [];
-    for (const f of Array.isArray(fresh) ? fresh : []) {
-      if (f?.snapshotAt) state.watchSnapshotAt = f.snapshotAt;
+    const list = Array.isArray(fresh) ? fresh : [];
+    const savedAt = noteScan(list);
+    for (const f of list) {
       if (!f || !f.title) continue;
       const dup = state.watch.find((w) => (f.id && w.id === f.id) || (f.url && w.url === f.url));
-      if (dup) Object.assign(dup, f);
-      else {
+      // An update written by hand from the source says more than the register's cut-off abstract, so it stays.
+      if (dup && !dup.curated) Object.assign(dup, f);
+      else if (!dup) {
         state.watch.push(f);
         added++;
       }
     }
-    state.lastScan = new Date();
-    toast(added ? `${added} new update${added > 1 ? "s" : ""} found.` : "Scan complete. No new updates.");
+    if (savedAt) toast(`Showing the scan saved on ${snapshotDay(savedAt)}. Live scans need the local server.`);
+    else if (!list.length) toast("No updates came back. Showing the saved ones.", "error");
+    else toast(added ? `${added} new update${added > 1 ? "s" : ""} found.` : "Scan complete. No new updates.");
   } catch (err) {
     console.warn("Watch scan failed", err);
     toast("Scan failed. Showing saved updates.", "error");
@@ -1968,11 +2006,10 @@ initI18n();
   if (state.agent?.fetchWatch) {
     try {
       const fresh = await state.agent.fetchWatch();
+      noteScan(Array.isArray(fresh) ? fresh : []);
       for (const f of Array.isArray(fresh) ? fresh : []) {
-        if (f?.snapshotAt) state.watchSnapshotAt = f.snapshotAt;
         if (f?.title && !state.watch.some((w) => (f.id && w.id === f.id) || (f.url && w.url === f.url))) state.watch.push(f);
       }
-      state.lastScan = new Date();
       if (route() === "watch") render();
     } catch {}
   }

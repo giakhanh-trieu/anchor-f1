@@ -58,6 +58,9 @@ export function travelCheck({ documents, trip, today, programEnd } = {}) {
   const ret = t.return;
   if (!isISO(depart) || !isISO(ret)) return incomplete("Add your departure and return dates to run the check");
   if (ret < depart) return incomplete("Your return date is before your departure date");
+  if (ret < now) return incomplete("This trip is already over. Enter your next trip");
+  // A year typed wrong ("9999") is no trip to check.
+  if (daysBetween(depart, ret) > 366 || daysBetween(now, depart) > 5 * 366) return incomplete("Check the years of your trip: these dates are too far apart");
 
   const dest = String(t.destination || "").trim();
   const destName = dest && norm(dest) !== "other" ? dest : "your destination";

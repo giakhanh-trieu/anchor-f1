@@ -206,22 +206,22 @@ export async function withUndated(items, text, today) {
 // Shows the agent's own trace, one step at a time, and returns the result the way the live path does.
 async function finishLive(data, step) {
   const trace = Array.isArray(data.trace) ? data.trace : [];
+  // When the rule engine moved a date, the page rewrites Reason and Plan from its finding, so they wait for the result.
+  const moved = data.items.some((item) => /Rule engine set the date/.test(item?.why));
   for (let i = 0; i < STEP_NAMES.length; i++) {
     const { detail, fullDetail } = splitDetail(trace[i] || OFFLINE_TRACE[i]);
-    const update = { index: i, name: STEP_NAMES[i], status: "done", detail };
+    const update = { index: i, name: STEP_NAMES[i], status: "done", detail: moved && i >= 3 ? "" : detail };
     if (fullDetail !== undefined) update.fullDetail = fullDetail;
     step(update);
     await wait(120);
   }
-  return { engine: "qoder", items: data.items };
+  return { engine: "qoder", items: data.items, trace: STEP_NAMES.map((_, i) => String(trace[i] || OFFLINE_TRACE[i])) };
 }
 
-// A recorded live run of a built-in sample: same step animation (about 2.5 s), the recorded trace and items.
+// A recorded run of a built-in sample: one short pause, then the recorded trace step by step, and the items.
 async function replayAgent(hit, step) {
-  for (let i = 0; i < STEP_NAMES.length; i++) {
-    step({ index: i, name: STEP_NAMES[i], status: "running" });
-    await wait(350);
-  }
+  step({ index: 0, name: STEP_NAMES[0], status: "running" });
+  await wait(900);
   const result = await finishLive(hit.response, step);
   return { ...result, model: hit.model || "MiniMax-M4", recorded: recordedMeta(hit) };
 }

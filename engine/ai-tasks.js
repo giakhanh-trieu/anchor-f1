@@ -69,7 +69,17 @@ export function foreignDates(text) {
 
 // The other day of "January 11–29", "11 to 29 January", "del 4 al 15 de enero" or "1月11日至29日", which has no month of its own.
 const DAY_ALONE = "(\\d{1,2})(?:st|nd|rd|th)?";
-const RANGE_END = new RegExp(`^(?: ?[-\u2013\u2014~\uff5e] ?| (?:to|through|thru|until) )(?:the )?${DAY_ALONE}(?![\\w%/]|[-.:]\\d| ?(?:[ap]\\.?m\\b|de |days?\\b|weeks?\\b|hours?\\b|th\u00e1ng|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))(?:,? ((?:19|20)\\d\\d)\\b)?`, "i");
+const RANGE_END = new RegExp(`^(?: ?[-\u2013\u2014~\uff5e] ?| (?:to|through|thru|until) )(?:the )?${DAY_ALONE}(?![\\w%/]|[-.:]\\d)(?:,? ((?:19|20)\\d\\d)\\b)?`, "i");
+// "February 8 - 12, online", but not "due February 12 - 20 points": the number is a day when its clause ends there, and
+// a close "February 8-12" may also go on with one of these words, which never name what the number counts.
+const AFTER_DAY = /^\s*(?:$|\n|[.,;:!?)\]"'\u201d\u2019|])/;
+const AFTER_CLOSE_DAY = /^ (?:in|at|on|is|are|was|were|will|and|or|for|with|from|by|via|during|if|to|only|online|inclusive|because|so|but|when|while|before|after|must|may|can|as|of|using|through)\b(?! (?:the )?(?:points?|percent)\b)/i;
+const isLastDay = (match, text, { y, m, d }) => {
+  const day = Number(match[1]);
+  const rest = text.slice(match[0].length);
+  if (day <= d || day > new Date(Date.UTC(Number(match[2]) || y || 2028, m, 0)).getUTCDate()) return false;
+  return Boolean(match[2]) || AFTER_DAY.test(rest) || (!/^ [-\u2013\u2014~\uff5e] /.test(match[0]) && AFTER_CLOSE_DAY.test(rest));
+};
 const BETWEEN = /\bbetween(?: \w+day,?)?(?: the)? $/i;
 const RANGE_START = new RegExp(`(?<![\\d/.:$-])${DAY_ALONE}(?: ?[-\u2013\u2014~] ?| (?:to|through|thru|until|al|\u0111\u1ebfn) )(?:the |el |ng\u00e0y )?$`, "i");
 export function otherDays(text, dates) {
@@ -77,8 +87,9 @@ export function otherDays(text, dates) {
     if (!m) return [];
     const after = text.slice(end, end + 30);
     const chinese = /^ ?[\u81f3\u5230\u2013\u2014~-] ?(\d{1,2}) ?[\u65e5\u53f7]/.exec(after);
-    const last = chinese || RANGE_END.exec(after) || (BETWEEN.test(text.slice(Math.max(0, index - 30), index)) && RANGE_END.exec(after.replace(/^ and /, " to ")));
-    if (last && Number(last[1]) > d && Number(last[1]) <= 31) {
+    const plain = BETWEEN.test(text.slice(Math.max(0, index - 30), index)) ? after.replace(/^ and /, " to ") : after;
+    const last = chinese || RANGE_END.exec(plain);
+    if (last && (chinese ? Number(last[1]) > d && Number(last[1]) <= 31 : isLastDay(last, plain, { y, m, d }))) {
       const at = after.startsWith(" and ") ? 1 : 0;
       return [{ index: end + last[0].indexOf(last[1]) + at, end: end + last[0].length + at, y: Number(last[2]) || y, m, d: Number(last[1]) }];
     }
@@ -171,6 +182,8 @@ const CUT_DATES = [
   ["\\b\\d{1,2}$", `${MONTH_FULL}\\.?,? ${YEAR}\\b`],
   ["\\b(?:[ap]\\.? ?m\\.?|[Nn]oon|[Mm]idnight|[Ee]nd of (?:the |business )?[Dd]ay|EOD|COB),?$", `(?:on )?(?:${MONTH_FULL}|${DAY_FULL})\\b`],
   [`(?:\\d|\\b${MONTH_FULL}\\.?) ?[-\u2013\u2014]$`, `(?:\\d|${MONTH_FULL})`],
+  ["(?<![\\d/])\\d{1,2}/$", "\\d{1,2}(?:/\\d{2,4})?(?![\\d/])"],
+  ["(?<![\\d/])\\d{1,2}/\\d{1,2}/$", "(?:\\d{4}|\\d\\d)(?![\\d/])"],
   ["\\d$", "(?:[ap]\\.? ?m\\b|[\u5e74\u6708\u65e5\u53f7])"],
   ["[\u5e74\u6708]$", "\\d"],
   ["[\\d一二三四五六七八九十两]$", "[天周个小十]"],
@@ -222,8 +235,9 @@ export function unwrap(text) {
     .replace(/[\u00a0\u2007\u202f]/g, " ")
     .split("\n")
     .map((raw) => {
-      const [mark] = /^(?:[ \t]*>)*/.exec(raw);
-      return { next: raw.slice(mark.length).trim(), depth: mark.replace(/[^>]/g, "").length };
+      // A bar quotes a line too, unless the line has another one: then it is a row of a table.
+      const [mark] = /^(?:(?:[ \t]*>)+|[ \t]*\|(?=[^|]*$))?/.exec(raw);
+      return { next: raw.slice(mark.length).trim(), depth: mark.replace(/[^>|]/g, "").length };
     });
   const widths = [];
   for (let i = lines.length - 1, width = 0; i >= 0; i--) {
@@ -236,7 +250,7 @@ export function unwrap(text) {
   lines.forEach(({ next, depth }, i) => {
     const line = lines[i - 1]?.next;
     if (next && line && isWrapped(end, next.slice(0, HALF_LINE), { line, next, width: widths[i], quoted: depth !== lines[i - 1].depth })) {
-      const gap = /[\p{L}\d][-\u2010]$/u.test(end) && /^\p{Ll}/u.test(next) || (/[\u4e00-\u9fff\uff0c]$/.test(end) || /^[\u4e00-\u9fff]/.test(next)) ? "" : " ";
+      const gap = /[\p{L}\d][-\u2010]$/u.test(end) && /^\p{Ll}/u.test(next) || (/\d{4}-(?:\d{1,2}-)?$|\d\/$/.test(end) && /^\d/.test(next)) || (/[\u4e00-\u9fff\uff0c]$/.test(end) || /^[\u4e00-\u9fff]/.test(next)) ? "" : " ";
       out.push(gap, next);
       end = (end + gap + next).slice(-HALF_LINE);
     } else {
@@ -259,7 +273,7 @@ export function datesIn(text) {
   const free = (idx, len = 1) => !taken.subarray(idx, idx + len).includes(1);
   const written = [...foreignDates(s)];
   for (const x of written) add(x.m, x.d, x.y, x.index, x.end - x.index);
-  for (const x of s.matchAll(/\b(\d{4})([-/.])(\d{1,2})\2(\d{1,2})\b/g)) add(Number(x[3]), Number(x[4]), Number(x[1]), x.index, x[0].length);
+  for (const x of s.matchAll(/\b(\d{4})([-/.])(\d{1,2})\2(\d{1,2})(?=T\d|\b)/g)) add(Number(x[3]), Number(x[4]), Number(x[1]), x.index, x[0].length);
   for (const x of s.matchAll(new RegExp(`\\b${MONTH_RE}\\.?\\s+(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\b(?!\\s?(?:[ap]\\.?m\\b|:\\d))(?:,?\\s+(\\d{4})\\b)?`, "gi")))
     if (free(x.index, x[0].length)) {
       add(monthOf(x[1]), Number(x[2]), x[3] ? Number(x[3]) : null, x.index, x[0].length);

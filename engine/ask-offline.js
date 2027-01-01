@@ -140,6 +140,10 @@ function scoreRule(index, query) {
 const TRAVEL_RULES = new Set(["visa-stamp", "i20-travel", "passport-validity", "avr", "five-month-absence"]);
 const BREAK_WORDS = /\b(winter|summer|spring|holiday)\s+(break|vacation)\b|\bbreaks?\b|\bholidays?\b/i;
 
+// A question that asks for permission to work, not one about selling a bike or taking a business class.
+const ASKS_PERMISSION = /\b(?:can|could|may) (?:i|we|f-?1|students?)\b|\b(?:allowed|legal|okay|ok) (?:to|for)\b|可以|能不能|能否|可否/i;
+const ASKS_ABOUT_WORK = /\b(?:work(?:ing)?|jobs?|freelanc\w*|gigs?|uber|doordash|etsy|self[- ]employ\w*|internships?|(?:start|run|open|own) (?:a|an|my)(?: \w+)? business)\b|打工|工作|上班|兼职/i;
+
 const isISO = (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
 
 function fmtDate(iso) {
@@ -343,8 +347,11 @@ export function answerOffline(question, { rules, items, documents, today, profil
   const citations = chosen.map((rule) => rule.id);
   const ctx = { today: day, travel, onBreak, question: text, avr: citations.includes("avr"), ...trip };
   const parts = [];
+  // "Can I work off campus?" asks for a yes or a no, and the cited rule gives one.
+  if (top.rule.id === "unauthorized-work" && ASKS_PERMISSION.test(raw) && ASKS_ABOUT_WORK.test(raw)) parts.push("Not without work authorization first.");
   chosen.forEach((rule, i) => {
     parts.push(i === 0 && top.score < HIGH_SCORE ? `The closest official rule I have: ${rule.summary}` : rule.summary);
+    if (rule.id === "unauthorized-work") parts.push("Ask your DSO before you start any work off campus.");
     const fact = factFor(rule.id, facts, ctx);
     if (fact && !parts.includes(fact)) parts.push(fact);
   });
