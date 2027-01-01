@@ -8,7 +8,7 @@ const ATTRS = ["placeholder", "aria-label", "title"];
 const SKIP = [
   "script", "style", "code", "pre", "kbd", "svg", "blockquote",
   ".ask-text", ".money-summary", ".money-actions", ".ai-text",
-  "#results .item-title", "#results .evidence",
+  "#results .evidence",
   "#qlog .log-files",
   "[data-i18n-skip]",
 ].join(",");
@@ -47,6 +47,9 @@ function fill(zh, vals) {
     .replace(/\{([dcn])(\d)\}/g, (_, t, i) => out[t][Number(i) - 1] ?? "")
     .replace(/\{([dcn])\}/g, (_, t) => out[t][next[t]++] ?? "");
 }
+
+/** Whether the dictionary holds the whole string. A card title made of the email's own words is not in it. */
+export const hasEntry = (s) => Object.hasOwn(DICT, s) || TEMPLATES.has(templateOf(String(s)).key);
 
 const cache = new Map();
 

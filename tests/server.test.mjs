@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { LETTERS, EVENTS, UNUSUAL, NOT_YOURS, LABELED, AIMED, UNSEEN } from "./fixtures/deadline-wording.mjs";
+import { DEADLINES, WHOLE_LETTERS } from "./fixtures/fresh-deadlines.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, "..");
@@ -333,6 +334,64 @@ test("server: every deadline stays in sentences that name the sender, a past fac
 
 test("server: every deadline in 134 new sentences in four languages stays", async () => {
   assert.deepEqual(await outcomes(unlabeled(UNSEEN)), []);
+});
+
+test("server: every deadline of the fresh letters stays", async () => {
+  const lost = [];
+  for (const [text, ...want] of DEADLINES) {
+    // The model has to guess a date for a time counted from an event; the note then gives the email's wording.
+    const items = await agentOn29(text, ...want.map((date) => (date === "undated" ? { date: "2027-02-15", evidence: text } : date)));
+    const got = items.map((item) => (item.date === "2027-02-15" && /the email counts it as/.test(item.why) ? "undated" : item.date));
+    lost.push(...want.filter((date) => !got.includes(date)).map((date) => [text, date]));
+  }
+  assert.deepEqual(lost, []);
+});
+
+test("server: every dated deadline of the whole letters stays on its day", async () => {
+  const wrong = [];
+  for (const [text, dates] of WHOLE_LETTERS) {
+    const want = dates.split(" ").filter((date) => date !== "undated");
+    const got = (await agentOn29(text, ...want)).map((item) => item.date).sort();
+    if (got.join() !== want.join()) wrong.push([text, want.join(), got.join()]);
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test("server: a line break inside a date or a length of time keeps the model's item", async () => {
+  for (const [text, date] of [
+    ["Your form must reach us no later than January\n13, 2027.", "2027-01-13"],
+    ["Your form must reach us no later than January 13,\n2027.", "2027-01-13"],
+    ["> Your form must reach us no later than January\n> 13, 2027.", "2027-01-13"],
+    ["Your form must reach us no later than January =\r\n13, 2027.", "2027-01-13"],
+    ["Your form must reach us no later than January\u00a0\r\n13, 2027.", "2027-01-13"],
+    ["Please return the signed form within ten\nbusiness days.", "2027-01-13"],
+  ]) assert.deepEqual((await agentOn29(text, date)).map((item) => item.date), [date], text);
+});
+
+test("server: a range goes to its last day whichever end the model gives, and says so", async () => {
+  for (const [text, first, last, shown = last] of [
+    ["Applications are accepted January 11–29, 2027.", "2027-01-11", "2027-01-29"],
+    ["You can submit the petition between March 1 and March 15, 2027.", "2027-03-01", "2027-03-15"],
+    ["Puede inscribirse del 4 al 15 de enero de 2027.", "2027-01-04", "2027-01-15"],
+    ["申请时间为2027年3月1日至15日。", "2027-03-01", "2027-03-15"],
+    ["Interviews are January 11–15, 2027.", "2027-01-11", "2027-01-15", "2027-01-11"],
+  ])
+    for (const date of [first, last]) {
+      const items = await agentOn29(text, date);
+      assert.deepEqual(items.map((item) => item.date), [shown], text);
+      assert.match(items[0].why, shown === last ? /The email gives ".+"; this is its last day\./ : /The email gives ".+"; this is its first day\./);
+    }
+});
+
+test("server: a date that the email takes back is dropped, and the new one stays", async () => {
+  for (const [text, old, now] of [
+    ["We extended the deadline from January 6 to January 20.", "2027-01-06", "2027-01-20"],
+    ["The due date is now January 27 instead of January 13.", "2027-01-13", "2027-01-27"],
+    ["Please ignore the earlier date of January 5; the form is due January 19.", "2027-01-05", "2027-01-19"],
+    ["截止日期由1月6日延至1月20日。", "2027-01-06", "2027-01-20"],
+  ]) assert.deepEqual((await agentOn29(text, old, now)).map((item) => item.date), [now], text);
+  const both = "The review moved from January 6 to January 20. Rent is due January 6.";
+  assert.deepEqual((await agentOn29(both, "2027-01-06", "2027-01-20")).map((item) => item.date), ["2027-01-06", "2027-01-20"]);
 });
 
 // The model's items for one email that has no other deadline in it, read on December 29, 2026.

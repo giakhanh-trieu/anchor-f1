@@ -2,7 +2,7 @@
 import { RULES, RULE_BY_ID } from "../data/rules.js";
 import { addDays, addMonths, parseDate, fmt, todayISO, daysBetween, riskOf } from "./rules-engine.js";
 import { PERSONA } from "../data/persona.js";
-import { NO_STOP, foreignDates, numericDates, numericOrder } from "./ai-tasks.js";
+import { NO_STOP, foreignDates, numericDates, numericOrder, otherDays, unwrap } from "./ai-tasks.js";
 import { checkNote, orderNote, relativeDeadlines, startNote } from "./relative-dates.js";
 
 const isoOrNull = (v) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
@@ -20,117 +20,222 @@ const MONTH_TOKEN =
 // A yearless date that already passed this year is last year's only when its own clause says so: a past-tense
 // event ("you moved on Dec 2") is past, while "last day to", "since your I-20 expires" or "must be signed by" are not.
 const PAST_EVENT =
-  /\b(moved|happened|occurred|completed|started|began|arrived|expired|graduated|ago|previously)\b|\b(?:was|were|has been|have been) (?:signed|received|submitted|approved|processed|issued|moved)\b|\b(?:you|we|they|he|she|i) signed\b/i;
+  /\b(moved|happened|occurred|completed|started|began|arrived|expired|graduated|ago|previously|met|talked|spoke|visited)\b|\b(?:was|were|has been|have been) (?:signed|received|submitted|approved|processed|issued|moved)\b|\b(?:you|we|they|he|she|i) signed\b/i;
 // Words that can point either way ("since Dec 2", "as of Jan 1", "moving on Jan 5"): take the nearer occurrence.
 const EITHER_WAY = /\b(since|as of|effective|last|previous|moving|moves|move)\b/i;
 // A deadline word right before the date ("by", "due", "before") always means the next occurrence.
 const DEADLINE_CUE = /\b(?:by|before|due(?: on| by)?|until|no later than|deadline(?: is)?)\s*(?:on\s*)?$/i;
 const NEAR_PAST_DAYS = 183;
+// "The old forms were due November 20": the date was the deadline and is not pushed on to next year.
+const WAS_DUE = /\b(?:was|were)(?: (?:originally|previously|first|initially))?(?: (?:due|set|scheduled|planned))?(?: (?:for|on|by|before))? $|\b(?:originally|previously) (?:(?:due|set|scheduled|planned) )?(?:(?:for|on|by) )?$/i;
+
+// "24 hours for the week of December 7", "timesheets for December 16-31 are due January 4": the time something covers.
+const COVERS = /\b(?:for|covering) (?:the )?(?:(?:week|month|pay period) (?:of|beginning|starting|ending) )?$/i;
+const COVERED_DAYS = 60;
+
+/* ---------- a date that another one replaces, and dates that form a range ---------- */
+
+const WEEKDAY_BEFORE = "(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day,? )?(?:the )?";
+const CHANGED = "(?:moved|extended|rescheduled|changed|pushed|postponed|delayed|shifted|brought forward|cambi(?:[oó]|a|ado|ada)|extendi(?:[oó]|do|da)|aplaz[oó]|pospuso|movi[oó]|reprogram[oó])";
+const CHANGED_CJK = "dời|gia hạn|hoãn|chuyển|改|延|推迟|顺延";
+const CHANGES = new RegExp(`\\b(?:${CHANGED})|${CHANGED_CJK}`, "iu");
+const FROM_OLD = new RegExp(`(?:\\bfrom|\\bdel?|\\bdesde|(?:^|\\s)từ(?: ngày)?|[从由自]) ?${WEEKDAY_BEFORE}$`, "iu");
+const TO_NEW = /(?:\b(?:to|until|till|al?|hasta)|(?:^|\s)(?:sang|đến|thành)|[至到为])(?: (?:the|el|ngày|\w+day,?))*\s?$/iu;
+const MOVED_TO = new RegExp(`^(?!.*(?:\\b(?:and|but|y)\\b|[,;，；])).{0,60}(?:\\b(?:${CHANGED})|${CHANGED_CJK})`, "iu");
+const NOT_THIS = new RegExp(
+  `(?:\\b(?:instead of|rather than|in place of|no longer(?: due)?(?: on| by)?|not(?: on)?|replac(?:es|ing)|supersed(?:es|ing)|en (?:lugar|vez) de(?:l)?)|thay vì(?: ngày)?|而(?:不是|非)|不是) ?${WEEKDAY_BEFORE}$` +
+    "|\\b(?:earlier|old|original|previous|prior|former) (?:\\w+ )?(?:date|deadline|time)(?: of|,| was| is|:| \\(| on)* ?$",
+  "iu",
+);
+// "The deadline moved to January 20" names a day ahead; "you moved on December 2" is a past fact.
+const NEW_DATE = new RegExp(`\\b(?:deadlines?|dates?|hearing|appointment|interview|exam|closing|meeting|visit|review|inspection|session|event|payment|class)\\b[^.;]*\\b(?:${CHANGED})\\b[^.;]*\\bto ${WEEKDAY_BEFORE}$`, "i");
+/** Whether the sentence says that another of its dates counts instead of this one. */
+function isReplaced(sentence, dates, i) {
+  if (dates.length < 2) return false;
+  const before = sentence.slice(Math.max(0, dates[i].index - 80), dates[i].index);
+  if (NOT_THIS.test(before) || WAS_DUE.test(before)) return true;
+  const next = dates[i + 1];
+  const gap = next && next.index - dates[i].end <= 90 ? sentence.slice(dates[i].end, next.index) : "";
+  return TO_NEW.test(gap) && ((FROM_OLD.test(before) && CHANGES.test(sentence)) || MOVED_TO.test(gap));
+}
+
+const CLOCK = "(?:,? (?:at )?\\d{1,2}(?::\\d\\d)? ?[ap]\\.?m\\.?)?";
+const RANGE_GAP = new RegExp(`^${CLOCK},? ?(?:[-\u2013\u2014~～至到]|\\b(?:to|through|thru|until|till|al?|hasta)\\b|đến)(?: (?:and including|the|el|ngày))*,? ?${WEEKDAY_BEFORE}$`, "iu");
+const AND_GAP = new RegExp(`^${CLOCK},? ?(?:and|y|và|和|与)(?: (?:the|el|ngày))? ?${WEEKDAY_BEFORE}$`, "iu");
+const BETWEEN = new RegExp(`(?:\\b(?:between|entre)|giữa|在)(?: (?:the|el|ngày))? ?${WEEKDAY_BEFORE}$`, "iu");
+// What someone attends starts on the first day; a time to act in ends on the last one.
+const ATTENDED = /\b(?:interview(?:s|ed)?|orientation|conference|exams?|midterms?|finals|camp|retreat|festival|trainings?|closed|closure|break|move-?in|entrevistas?|ex[aá]menes)\b|phỏng vấn|面试|考试/i;
+const LASTS = /\b(?:internships?|jobs?|lease|semester|program|class(?:es)?|course|workshops?|visit|stay|event)\b/i;
+/** Whether the range names days something takes, and not a time to act in. Only the clause it stands in counts. */
+function startsFirst(sentence, index, end) {
+  const clauses = sentence.slice(0, index).split(/[;:.](?= )/);
+  const clause = (/\w{3}/.test(clauses.at(-1)) ? clauses.at(-1) : clauses.slice(-2).join(" ")) + sentence.slice(end).split(/[;:.](?= |$)/)[0];
+  return (ATTENDED.test(clause) || LASTS.test(clause)) && !TO_ACT.test(clause);
+}
+const WEEK_OF = /\b(by|before)? ?(?:the )?week of (?:monday,? )?(?:the )?$/i;
+const rangeNote = (wording, last) => `The email gives "${wording}"; this is its ${last ? "last" : "first"} day.`;
 
 // Phrases whose words name another subject elsewhere: "office hours" is no work schedule, "drop off" drops no class.
 const MISLEADING = new RegExp(
   [
     "\\b(?:office|business|opening|library|visiting|closing|quiet|store|desk|gym) hours\\b",
-    "\\b(?:within|in|inside|next|last|least|than|first|for)(?: the)?(?: next| last)? (?:\\d+|an?|[a-z]+(?:-[a-z]+)?)[- ](?:business )?hours?\\b(?! (?:a|per|each) (?:week|day))",
-    "\\b\\d+[- ](?:business )?hours? (?:before|after|from|ahead|prior|notice|of community)\\b",
+    "\\b(?:within|(?<!put )in|inside|next|last|first|(?:later|sooner|earlier|longer) than|(?:good|valid|open|closed|held?|stands|wait|lasts?|available) for)(?: the)?(?: next| last)? (?:\\d+|an?|[a-z]+(?:-[a-z]+)?)[- ](?:business )?hours?\\b(?! (?:a|per|each) (?:week|day))",
+    "(?<!\\b(?:work(?:s|ed|ing)|logged|clocked|up to|over|than)) \\d+[- ](?:business )?hours?['\\u2019]? (?:before|after|from|ahead|prior|notice|in advance|of (?:community|training))\\b",
     "\\bopt(?:ing)?[ -](?:out|in)\\b",
     "\\bcredit (?:cards?|scores?|reports?|unions?|limits?|history|checks?|lines?)\\b|\\b(?:store|statement|account|tax|print|meal(?: plan)?|dining) credits?\\b",
     "\\bdrop(?:s|ped|ping)?(?: (?:it|them|(?:the|your|this|an?) \\w+))? off\\b|\\bdrop(?:ped)?[ -](?:by|in|box)\\b",
-    "\\bfirst[- ]class\\b|\\bclass of \\d+|\\bclass[- ]action\\b|\\bof course\\b",
+    "\\bfirst[- ]class\\b|\\bclass of \\d+|\\bclass[- ]action\\b|\\bof course\\b|\\bcourses? of (?:treatment|action|antibiotics|events|therapy)\\b",
+    "\\b(?:training|fitness|gym|yoga|dance|cooking|driving) class(?:es)?\\b|\\btranscripts? of (?:the|our|your|an?) (?:call|meeting|hearing|interview|conversation|trial|podcast)\\b",
     "\\bgraduate students?\\b",
     "\\b(?:sales|property|hotel) tax(?:es)?\\b",
     "\\b(?:medical|physical|eye|dental) exams?\\b",
-    "\\bvisa (?:cards?|debit|gift)\\b",
+    "\\bvisa (?:cards?|debit|gift)\\b|\\bvisa(?:,| and| or|/) ?(?:mastercard|amex|discover)\\b|\\bpassport photos?\\b",
     "\\bcard readers?\\b|\\binterlibrary loans?\\b",
     "\\b(?:storage|housing|apartment|rental) units?\\b|\\b(?:the|your|this) unit\\b",
     "\\b(?:open|benefits?|plan|insurance|new[- ]hire) enrollment\\b|\\bhires? complete enrollment\\b",
-    "\\benroll(?:ed|ment)? in (?:auto-?pay|direct deposit|benefits?|coverage|(?:the|a|an|your) (?:\\w+ )?plan|health|insurance|medi-?cal|medicare)\\b",
-    "\\boffers? of (?:admission|housing|a room)\\b",
+    "\\benroll(?:ed|ment)? in (?:auto-?pay|direct deposit|benefits?|coverage|(?:the|a|an|your) (?:\\w+ )?(?:plan|training|workshop|webinar|trial|challenge)|health|insurance|medi-?cal|medicare)\\b",
+    "\\boffers? of (?:admission|housing|a room)\\b|\\bemployers?['\\u2019]? liability\\b",
     "\\bregist(?:er|ered|ration)(?: (?:your|the|a|for|for the|for an?|for our))?(?: \\w+)? (?:cars?|vehicles?|bikes?|bicycles?|events?|orientation|workshops?|webinars?|conferences?|fairs?|sessions?|tours?|mail)\\b|\\b(?:vehicle|car|bike|event|voter) registration\\b",
   ].join("|"),
   "gi",
 );
-const subjectOf = (sentence) => sentence.replace(MISLEADING, " ");
+// Every date of a sentence asks for this, so the last answer is kept.
+let lastSubject = ["", ""];
+function subjectOf(sentence) {
+  if (lastSubject[0] !== sentence) lastSubject = [sentence, sentence.replace(MISLEADING, " ")];
+  return lastSubject[1];
+}
 
 // Someone moves home. "We moved the meeting" and "move your car" report no new address.
 const MOVES =
   /\b(?:you|i|we|they|students?)(?:'ve| have)?(?: recently| just)? moved?\b(?! (?:your|the|it|that|this|any|out|in)\b)|\bmov(?:e|ed|ing) (?:in)?to (?:an?|another|your|the)(?: new| different)? (?:apartment|address|place|room|home|house|dorm|city|state)\b|\b(?:of|the) mov(?:e|ing)\b(?![- ](?:out|in)\b)/i;
 
+// The full-time rule and the 20-hour limit are Critical, so a word like "units" or "hours" never brings them alone: its
+// own clause has to say that it is about classes or about work. "Two units of blood" and "open 24 hours" don't.
+const CLAUSE_END = /[;:()\u2014]|,? \b(?:but|so|if|because|while|unless|although|when)\b /i;
+const sameClause = (text, word, evidence) => word.test(text) && evidence.test(text) && text.split(CLAUSE_END).some((clause) => word.test(clause) && evidence.test(clause));
+
+const COURSE_CODE = "(?!(?:JAN|FEB|MAR|APR|MAY|JUNE?|JULY?|AUG|SEPT?|OCT|NOV|DEC|ROOM|LOT|GATE|FORM) )(?:[A-Z]{2,8}|Math|Stats?|Phys(?:ics)?|Chem|Bio|Econ|Hist(?:ory)?|Engl(?:ish)?|Psych|Data) [A-Z]?\\d{1,3}[A-Z]{0,2}\\b";
+const LEAVES_COURSE = new RegExp(`\\b(?:[Dd]rop(?:s|ped|ping)?|[Rr]emov(?:e|es|ed|ing)|[Ww]ithdr[ae]w(?:s|n|ing|al)?|[Cc]ancel(?:l?ing|l?ed)?|[Uu]nenroll(?:ed|ing)?)(?: from)?(?: your| the| either| one of)? ${COURSE_CODE}`);
+const COURSE = /\b(?:class(?:es)?|courses?|semester|term)\b/i;
+const LEAVES = /\b(?:drop|dropp(?:ed|ing)|withdraw(?:ing|al)?|(?:cancel(?:l?ing)?|remov(?:e|ing)) (?:the|your|an?|this|one) (?=class|course))\b/i;
+const UNIT_COUNT = /\bunits\b|\b\d+[- ]unit\b|\bunit (?:load|minimum|requirement)s?\b|\bcredits\b|\bcredit (?:hours?|load)\b/i;
+const SCHOOL = /\b(?:class(?:es)?|courses?|units?(?= short)|semester|enroll\w*|regist\w*|advis[eo]r|full[- ]time)\b/i;
+const STUDIES = /\b(?:term|quarter|spring|fall|summer|carry(?:ing)?|tak(?:e|ing)|drop\w*|add(?:ing)?|load|minimum|requirements?|undergraduates?|students?|academic|degree|graduat\w*|gpa|transfer|stay|hold|remain)\b/i;
+const HOME_UNITS = /\b(?:blood|insulin|plasma|buildings?|apartments?|vacate|rent(?:al|ed)?|leas(?:e|ing)|tenants?|storage|residential|air condition\w*)\b/i;
+const FULL_TIME = /\bfull[- ]time (?:students?|status|course\w*|enroll\w*|load|study|units)\b|\b(?:under|below|not|less than|lose|losing|keep|stay(?:ing)?|maintain(?:ing)?|enroll(?:ed)?|regist(?:er|ered)|studying) full[- ]time\b(?! (?:jobs?|offers?|positions?|work\w*|employ\w*|hours|roles?|staff))|\b(?:go|be|study|enroll(?:ed)?|attend) part[- ]time\b(?! (?:jobs?|work\w*|employ\w*))/i;
+const TOO_FEW = /\b(?:below|under|(?:less|fewer) than|short of|down to|(?:leaves?|puts?|leaving|putting) you (?:at|with|on)|only(?= \S+ this (?:semester|term))) (?:the )?(?:\d{1,2}|six|seven|eight|nine|ten|eleven|twelve|thirteen|minimum)\b(?! ?(?:%|percent|degrees|dollars|hours|days|weeks|months|years|minutes|people|pages|of)\b)/i;
+const LEAVES_SCHOOL = /\b(?:unenroll\w*|disenroll\w*|leave of absence|(?:semester|term) off|late drop|rcl)\b|\breduced (?:course )?load\b|\badd\/drop\b|\bdrop deadline\b|\bwithdraw\w* from (?:the |your )?(?:university|school|college|program|semester|term)\b/i;
+// "Enroll your dog" and "enroll the car" have someone else to enroll.
+const ENROLLS = /\benroll(?:ed|ing|ment)?\b(?! (?:your|the|an?|my|his|her|their|our) (?!(?:\w+ )?(?:class|course)))|\bregist(?:er|ered|ration) (?:for|in) (?:\w+ )?(?:classes|courses|spring|fall|summer)\b|\b(?:matricularse|matric[uú]lese|inscr[ií]base)\b|môn học|tín chỉ|选课|退课|学分/i;
+const NOT_ENROLLS = /\bholds?\b|\benrollment (?:verification|certificate|agreement|form)/i;
+const enrolls = (sentence) => ENROLLS.test(sentence) && !NOT_ENROLLS.test(sentence);
+function losesUnits(sentence) {
+  return (
+    LEAVES_COURSE.test(sentence) || LEAVES_SCHOOL.test(sentence) || FULL_TIME.test(sentence) ||
+    (LEAVES.test(sentence) && COURSE.test(sentence)) ||
+    (TOO_FEW.test(sentence) && (new RegExp(COURSE_CODE).test(sentence) || SCHOOL.test(sentence) || /\b(?:fall|drop|go|dip)\w* (?:below|under) \w+ units\b/i.test(sentence)) && !/\b(?:child(?:ren)?|kids|ages?)\b/i.test(sentence)) ||
+    (UNIT_COUNT.test(sentence) && (SCHOOL.test(sentence) || sameClause(sentence, UNIT_COUNT, STUDIES)) && !HOME_UNITS.test(sentence))
+  );
+}
+const aboutUnits = (sentence) => losesUnits(sentence) || enrolls(sentence);
+
+const WORKS = /\b(?:(?<!\b(?:we|they|staff|team|crew|volunteers) )work(?:ed|ing)?|who works|student employees?|paid you|jobs?|shifts?|on-campus|employ(?:ed|ment)|logged|clock(?:ed|ing)?|scheduled|overtime|time ?(?:sheet|card)s?|supervisor|manager|payroll|roles?|rosters?|put in|(?:cut|reduce) your (?:hours|schedule))\b/i;
+const WEEK_HOURS = /\bh(?:ou)?rs? (?:a|per|each|every|this|last|that|next) week\b|\bweekly hours\b|\bhours weekly\b|\b20[- ]hour\b|\b(?:more|extra|additional|fewer|too many) (?:hours|shifts?)\b/i;
+// 24, 48 and 72 hours are how long something takes, unless someone worked them.
+const MANY_HOURS = /\b(?:(?!(?:24|48|72)\b)[2-9]\d(?:\.\d+)?\+?|(?:twenty|thirty|forty|fifty)(?:[- ][a-z]+)?) (?:h(?:ou)?rs?)\b|\b(?:work\w*|logged|clocked|scheduled)(?: (?:you|for|at|in|up|over|more|than|about|almost)){0,3} (?:24|48|72) (?:h(?:ou)?rs?)\b/i;
+const aboutWorkHours = (sentence) => sameClause(sentence, WEEK_HOURS, WORKS) || sameClause(sentence, MANY_HOURS, WORKS);
+
+// A tax return, not the "tax-free weekend" or a ballot measure about a tax.
+const TAX_FILING =
+  /^(?=.*(?<!\bplus )\btax(?:es)?\b(?![- ](?:free|exempt|ballot|holiday|break)))(?=.*\b(?:fil(?:e|es|ed|ing)|returns?|forms?|taxes|tax due|tax deadline|income|federal|irs|nonresident|season|treaty|documents?|statements?|software|workshop|preparers?)\b)|\b(?:federal|state|nonresident|amended) (?:income )?returns?\b|\bnonresident (?:alien|filers?)\b|\bfilers?\b.*\breturns?\b|\be?-?file (?:your |the |an? )?(?:\d{4} )?returns?\b/i;
+
+// The travel signature is about leaving the U.S., not about cash for "the trip" or a travel grant.
+const LEAVES_COUNTRY = /\b(?:leav(?:e|es|ing)|exit(?:ing)?|(?:re-?)?enter(?:ing)?|return(?:ing)? to|(?:back|get|come) (?:in)?to|outside) the (?:u\.?s\b|united states|states\b|country)/i;
+const OWN_TRIP =
+  /\bflights?\b|\bre-?ent(?:ry|er\w*)\b|\b(?:your|my|our) (?:(?!field\b)[\w-]+ ){0,2}(?:trip|travels?)\b|\b(?:you|i|we)(?:['\u2019]ll|['\u2019]re| will| are| can| may| plan to)? (?:travel|fly)(?:l?ing)?\b|\b(?:trip|travel(?:l?ing)?|fly(?:ing)?) (?:home|abroad|overseas|back|internationally|outside)\b|\btravel signatures?\b|\b(?:before|when|while) travel(?:l?ing)\b|\b(?:winter|spring|summer) break (?:trip|travel)\b/i;
+const TRAVEL_PAPERS = /\b(?:international|break|holiday) travel\b|\btravel (?:documents?|plans?|dates?|history|requests?|forms?|letters?|advisor(?:y|ies)|bans?|rules?|validation|endorsement)\b/i;
+// "Contact us two weeks before your trip" says when, not what the task is about.
+const BEFORE_TRIP = /\b(?:days?|weeks?|months?) before (?:your|my|our) (?:trip|flight|travels?)\b/gi;
+const PAPERS = /\bi-20\b|\bpassports?\b|\bvisas?\b|\bsign\w*|\bdso\b/i;
+const leavesCountry = (sentence) => {
+  const said = PAPERS.test(sentence) ? sentence : sentence.replace(BEFORE_TRIP, " ");
+  return OWN_TRIP.test(said) || LEAVES_COUNTRY.test(said);
+};
+const aboutTravel = (sentence) => leavesCountry(sentence) || TRAVEL_PAPERS.test(sentence);
+
+// An award to win or keep; "the scholarship of Dr. Lee" is someone's work.
+const AWARD = /\bscholarships?\b/i;
+const AWARD_AT_STAKE = /\b(?:appl\w+|due|deadline|by|before|until|on|within|accept\w*|submit\w*|award\w*|renew\w*|essays?|recommend\w*|interviews?|finalists?|forms?|nominat\w*|eligib\w*|recipients?|offers?|keep|lose|forfeit|closes?|ends?|open)\b|[$\d]/i;
+const namesAward = (sentence) => sameClause(sentence, AWARD, AWARD_AT_STAKE);
+
 const CATEGORY_TERMS = {
   immigration: [
-    [/\bi-20\b/i, 3], [/\bsevis\b/i, 3], [/\btravel\b(?! (?:grants?|awards?)\b)/i, 3], [/\bflights?\b/i, 3],
+    [/\bi-20\b/i, 3], [/\bsevis\b/i, 3], [{ test: aboutTravel }, 3],
     [/\b(?:travel|i-20|dso) signatures?\b|\bsignatures?\b(?=.*\b(?:valid|trip|flight|travel|leave|depart\w*)\b)/i, 3],
     [/\b(?:new|change of|changed?|update|updated?|updating|report|home|local) (?:(?:your|their|my|the|a|any|new|home|local) )*address(?:es)?\b|\baddress (?:change|report|update)/i, 3],
     [MOVES, 3],
     [/\bdso\b/i, 3], [/\b(?:visas?|visado)\b/i, 3], [/\b(?:f-?1|immigration|visa|student|legal|lawful|nonimmigrant) status\b|\b(?:out of|maintain\w*|change of) status\b/i, 2],
     [/\bre-?entry\b/i, 3], [/\bi-94\b/i, 3], [/\bpassports?\b|\bpasaporte\b/i, 2], [/\b(?:uscis|biometrics)\b/i, 3],
-    [/hộ chiếu|thị thực|护照|签证/i, 3],
+    [/\b(?:consulate|embassy|port of entry)\b/i, 3], [/\bds-?(?:160|2019)\b|\bi-(?:539|797|901)\b/i, 4],     [/\binternational (?:students? )?(?:office|advis[eo]rs?|services)\b/i, 2], [/hộ chiếu|thị thực|护照|签证/i, 3],
   ],
   tax: [
-    [/\btax(?:es)?\b/i, 3], [/\b8843\b/i, 4], [/\b1040(?:-nr)?\b/i, 4], [/\birs\b/i, 3],
-    [/\bw-?2\b/i, 3], [/\b1042-s\b/i, 4], [/\b1098-t\b/i, 3], [/\bwithholding\b(?! (?:your|the|an?)\b)/i, 3], [/\bimpuestos\b|thuế|报税|税表|税款/i, 3],
+    [TAX_FILING, 3], [/\b8843\b/i, 4], [/\b1040(?:-nr)?\b/i, 4], [/\birs\b/i, 3],
+    [/\bw-?2\b/i, 3], [/\b1042-s\b|\b540-?nr\b/i, 4], [/\b1098-t\b/i, 3], [/\bwithholding\b(?! (?:your|the|an?)\b)/i, 3], [/\bimpuestos\b|thuế|报税|税表|税款/i, 3],
   ],
   money: [
     [/\bpayments?\b/i, 3], [/\bloans?\b/i, 3], [/\btuition\b/i, 3], [/\bstipends?\b/i, 3],
     [/\bpaychecks?\b/i, 2], [/\bsalary\b/i, 2], [/\bbills?\b/i, 2], [/\binvoices?\b/i, 2],
-    [/\brent\b/i, 2], [/\bautopay\b/i, 2], [/\brefunds?\b/i, 2], [/\bdeposits?\b/i, 2], [/\bdues\b/i, 2],
+    [/\brent\b/i, 2], [/\bautopay\b/i, 2], [/\b(?:refunds?|rebates?|reimburs\w+)\b/i, 2], [/\bbursar\b|\bstudent account\b|\bcost of attendance\b/i, 3], [/\binstallments?\b/i, 2], [/\b(?:fafsa|federal student aid)\b/i, 3], [/\bdeposits?\b/i, 2], [/\bdues\b/i, 2],
     [/\b(?:an?|the|your|\w+ing|library|late) fines?\b(?! print)/i, 2], [/\bow(?:e|ed|es|ing)\b/i, 1], [/\bbalance\b/i, 1],
-    [/\bfees?\b/i, 1], [/\b(?:pay|pays|paid|payable|paying)\b(?! (?:stubs?|rates?|grade|periods?|raise)\b)/i, 1],
-    [/\b(?:pague|pagar|pago|renta|alquiler|factura|multa|dep[oó]sito)\b/i, 3],
+    [/\bfees?\b/i, 1], [/\bunpaid\b|\bcharges\b(?=.*\b(?:due|pay|paid|owed?)\b)/i, 2], [/\b(?:pay|pays|paid|payable|paying)\b(?! (?:stubs?|rates?|grade|periods?|raise)\b)/i, 1],
+    [/\b(?:pag(?:ue|ar|arse|o|a)|renta|alquiler|factura|multa|dep[oó]sito)\b/i, 3],
     [/học phí|tiền (?:thuê|phạt|cọc)|thanh toán|hóa đơn|lệ phí|(?:trả|đóng) tiền|学费|房租|租金|账单|付款|缴费|缴纳|支付|罚款|押金|费用/i, 3],
   ],
   scholarship: [
-    [/\bscholarships?\b/i, 4], [/\bfellowships?\b/i, 3], [/\bgrants?\b(?! (?:you|the|an?|us|access|permission)\b)/i, 3], [/\bawards?\b/i, 3],
+    [{ test: namesAward }, 4], [/\bfellowships?\b|\bbursar(?:y|ies)\b|\b(?:merit|gift) aid\b|\btuition waivers?\b/i, 3], [/\bgrants?\b(?! (?:you|the|an?|us|access|permission)\b)/i, 3], [/\bawards?\b(?!-)/i, 3],
     [/\bfinalists?\b/i, 3], [/\bbecas?\b|học bổng|奖学金/i, 4],
   ],
   academic: [
-    [/\bunits\b|\b\d+[- ]unit\b|\bunit (?:load|minimum|requirement)s?\b/i, 2], [/\benroll\w*/i, 2], [/\badd\/drop\b/i, 3], [/\b(?:drop|dropping|withdraw|withdrawing|withdrawal)\b(?=.*\b(?:class|classes|courses?|semester|term)\b)/i, 2],
-    [/\bcourses?\b/i, 1], [/\bclass(?:es)?\b/i, 1], [/\bcredits\b|\bcredit (?:hours?|load)\b/i, 2], [/\bregist(?:er|ration)\b/i, 1], [/\bregistrar\b/i, 2],
+    [{ test: aboutUnits }, 3], [/\benrollment\b/i, 2],
+    [/\bcourses?\b/i, 1], [/\bclass(?:es)?\b/i, 1], [/\bregist(?:er|ration)\b(?! (?:your|the|an?|this)\b)/i, 1], [/\bregistrar\b/i, 2],
     [/\btranscripts?\b/i, 2], [/\bgraduat(?:e|es|ing|ion)\b/i, 1], [/\b(?:thesis|dissertation)\b/i, 2], [/\b(?:exams?|midterms?|finals)\b/i, 2],
-    [/\bgrades?\b/i, 1], [/\b(?:your|an?|declare|change) majors?\b(?! \w+ (?:in|to)\b)/i, 1], [/\bfull-time (?:student|status|course)\b|\breduced course load\b|\brcl\b/i, 3],
-    [/\b(?:clases|cursos?|matricularse|matric[uú]lese)\b|môn học|tín chỉ|bảng điểm|luận văn|选课|退课|学分|成绩单|论文|考试/i, 2],
+    [/\bgrades\b|\b(?:your|final|letter|course) grade\b|\bgrade (?:change|appeal|option|report|point)s?\b|\bgrading\b/i, 1], [/\b(?:problem sets?|homework|psets?|quiz(?:zes)?|lab reports?|term papers?)\b/i, 2], [/\b(?:your|an?|declare|change) majors?\b(?! \w+ (?:in|to)\b)/i, 1],
+    [/\b(?:clases|cursos?|matr[ií]cula|matricularse|matric[uú]lese)\b|môn học|tín chỉ|bảng điểm|luận văn|选课|退课|学分|成绩单|论文|考试/i, 2],
   ],
   employment: [
-    [/\binternships?\b/i, 3], [/\binterns?\b/i, 2], [/\bcpt\b/i, 4], [/\bopt\b/i, 3],
-    [/\boptional practical training\b/i, 4], [/\bi-765\b/i, 4], [/\bjobs?\b/i, 2],
+    [/\binternships?\b/i, 3], [/\b(?:as|an|our|new|summer|your) interns?\b/i, 2], [/\bcpt\b/i, 4], [/\bopt\b/i, 3],
+    [/\boptional practical training\b/i, 4], [/\bi-765\b/i, 8], [/\bi-983\b|\bstem extension\b/i, 4], [/\bead\b/i, 3], [/\bjobs?\b/i, 2],
     [/\bjob offers?\b/i, 3], [/\boffer letters?\b/i, 3], [/\bh-?1b\b/i, 4],
     [/\bwork authorization\b/i, 3], [/\b(?:your|job) start date\b/i, 2], [/\b(?:work|night|weekend|extra|your) shifts?\b/i, 2],
-    [/\btimesheets?\b/i, 2], [/\bemploy\w*/i, 2], [/\b(?:teaching assistant|graduate student instructor|gsi)\b/i, 3], [/\bi-9\b/i, 3],
+    [/\btimesheets?\b/i, 2], [/\bemploy(?:er|ment|ed|ees?)\b|\bunemployed\b/i, 2], [/\blaid off\b/i, 2], [/\b(?:teaching assistant|graduate student instructor|gsi)\b/i, 3], [/\bi-9\b/i, 3],
   ],
 };
 // These words belong to a scholarship only in a letter that names one: a housing application is no scholarship.
 const SCHOLARSHIP_LETTER = /\b(?:scholarships?|fellowships?|grants?|awards?)\b/i;
-const SCHOLARSHIP_WEAK = [[/(?<!\b(?:housing|dorm|visa|ead|opt|cpt|job|parking|insurance|rental|graduation) )\bapplications?\b/i, 2], [/\bessays?\b/i, 2], [/\brecommend\w*/i, 2], [/\bdeadlines?\b/i, 1]];
+const SCHOLARSHIP_WEAK = [[/(?<!\b(?:housing|dorm|visa|ead|opt|cpt|job|parking|insurance|rental|graduation) )\bapplications?\b/i, 2], [/\bessays?\b/i, 2], [/\brecommend(?:ers?|ations?)\b/i, 2], [/(?:^|\b(?:the|our|application|final|submission) )deadlines?\b(?! (?:for|to|of)\b)/i, 1]];
 
 // "The offer expires in ten days" is about work only in a letter that is.
 const WORK_LETTER = /\b(?:jobs?|intern(?:ship)?s?|employ\w*|positions?|salary|hired?|hiring|work authorization)\b/i;
 const WORK_WEAK = [[/\b(?:the|this|your|our|an?|signed) offers?\b/i, 2]];
 
-// Units, enrollment and dropping classes: the full-time rule is about these, not about a transcript or an exam.
-const UNITS =
-  /\bunits\b|\b\d+[- ]unit\b|\bunit (?:load|minimum|requirement)s?\b|\bcredits\b|\bcredit (?:hours?|load)\b|\benroll\w*|\badd\/drop\b|\b(?:drop|dropping|withdraw|withdrawing|withdrawal)\b(?=.*\b(?:class|classes|courses?|semester|term)\b)|\bregist(?:er|ration) (?:for|in) (?:\w+ )?(?:classes|courses)\b|\bfull-time (?:student|status|course)\b|\breduced course load\b|\brcl\b|\b(?:matricularse|matric[uú]lese|inscr[ií]base)\b|môn học|tín chỉ|选课|退课|学分/i;
-const NOT_UNITS = /\bholds?\b|\benrollment (?:verification|certificate|agreement|form)/i;
-const aboutUnits = (sentence) => UNITS.test(sentence) && !NOT_UNITS.test(sentence);
-
 // On-campus academic jobs (TA, GSI, Reader, tutor) fall under the 20-hour rule.
 const ON_CAMPUS_ROLE = /\b(?:teaching assistant|graduate student instructor|gsi|reader(?:ship)?|tutor|ta)\b/i;
 const ON_CAMPUS_JOB = /\b(?:appointments?|positions?|jobs?|roles?|contracts?|hired|hire|hours|shifts?)\b/i;
 const isOnCampusJob = (sentence) => ON_CAMPUS_ROLE.test(sentence) && ON_CAMPUS_JOB.test(sentence);
-// The 20-hour limit is about how much someone works, not about a time that is given in hours.
-const WORK_HOURS = /^(?=.*\b(?:work(?:s|ed|ing)?|jobs?|employ\w*|on-campus|supervisor|shifts?)\b).*(?:\b\d+\+? hours?\b|\bhours? (?:a|per|each) week\b|\bweekly hours\b|\b(?:more|extra|fewer) (?:hours|shifts?)\b)/i;
 
 // Some keywords are too broad on their own: "expires" is about a passport only when a passport is named.
 const RULE_NEEDS = {
-  "passport-validity": /\bpassports?\b/i,
+  "passport-validity": /^(?=.*\bpassports?\b)(?=.*\b(?:renew\w*|valid\w*|expir\w*|travel\w*|trip|flights?|fly|leave|re-?ent\w*|appl\w+|replace\w*|new|issued?)\b)/i,
   "stem-opt": /\b(?:stem|i-983|opt)\b/i,
   "opt-30day-dso": /\b(?:opt|i-765|practical training)\b/i,
   "opt-unemployment": /\bunemploy\w*|\blaid off\b/i,
-  "cpt-auth": /\b(?:cpt|interns?|internships?|offer letter)\b/i,
+  "cpt-auth": /\b(?:cpt|(?:as|an|our|new|summer|your) interns?|internships?|offer letter)\b/i,
   "unauthorized-work": /\b(?:self-employ\w*|self employment|freelanc\w*|etsy|side hustle|uber|doordash|gigs?|off[- ]campus|remote job|(?:own|small|your|start a) business)\b/i,
-  "on-campus-20": WORK_HOURS,
+  "on-campus-20": { test: aboutWorkHours },
   "full-time": { test: aboutUnits },
   "sevis-address": /\baddress(?:es)?\b|\bmov(?:e|ed|ing)\b/i,
-  "i20-travel": /\b(?:travel|flights?|trips?|re-?entry|signatures?)\b/i,
+  "i20-travel": { test: (sentence) => leavesCountry(sentence) || /\bsignatures?\b/i.test(sentence) },
 };
 
 // Filing-deadline rules: a workshop, an info session or a "software opens" date near the date is an event, not the
@@ -175,19 +280,35 @@ const INJECTION = new RegExp(
 );
 
 const SENTENCE_END = new RegExp(`(?<=[.!?])${NO_STOP}\\s+(?=[A-Z0-9"“(])`);
+// A page with no stop in it is read in parts of this length, so a long text takes time in proportion to its length.
+const LONGEST = 600;
+// A part ends between two words that no date needs together: not in "January 15, 2027" or "15 January".
+const PART_END = /(?:(?<=\b\d{4})|(?<![\d,.])) (?=\D)/g;
+function inParts(sentence) {
+  const parts = [];
+  let rest = sentence;
+  while (rest.length > LONGEST) {
+    const places = [...rest.slice(LONGEST / 2, LONGEST).matchAll(PART_END)];
+    const end = places.length ? LONGEST / 2 + places.at(-1).index : LONGEST;
+    parts.push(rest.slice(0, end));
+    rest = rest.slice(end).trimStart();
+  }
+  return [...parts, rest];
+}
+
 function splitSentences(text) {
-  return String(text || "")
-    .replace(/<<[\s\S]*?>>/g, " ")
-    .replace(/\r\n?/g, "\n")
+  return text
     .split(/\n+/)
     .flatMap((line) => {
       const parts = line
-        .split(SENTENCE_END)
+        .split(/(?<=[。！？])/)
+        .flatMap((part) => part.split(SENTENCE_END))
         .map((sentence) => sentence.trim())
         .filter(Boolean);
       const cut = parts.findIndex((sentence) => INJECTION.test(sentence));
       return cut < 0 ? parts : parts.slice(0, cut);
-    });
+    })
+    .flatMap(inParts);
 }
 
 // `letter` is numericOrder() of the whole text, which may settle how its numeric dates read.
@@ -217,7 +338,7 @@ function findDates(sentence, letter) {
   }
 
   // "8 January 2027", "the 8th of January". "Room 5 may be used" is no date.
-  const dayMonth = new RegExp(`(?<![\\w-])(\\d{1,2})(st|nd|rd|th)?[\\s-]+((?:day\\s+)?of\\s+)?(${MONTH_TOKEN})\\b\\.?(?:,?[\\s-]+(\\d{4})\\b)?`, "gi");
+  const dayMonth = new RegExp(`(?<!\\w|(?<!\\b\\d{1,2})-)(\\d{1,2})(st|nd|rd|th)?[\\s-]+((?:day\\s+)?of\\s+)?(${MONTH_TOKEN})\\b\\.?(?:,?[\\s-]+(\\d{4})\\b)?`, "gi");
   while ((match = dayMonth.exec(sentence))) {
     const [phrase, day, ordinal, of, name, year] = match;
     if (/^ma(?:y|r|rch)$/.test(name) && !ordinal && !of && !year) continue;
@@ -225,6 +346,7 @@ function findDates(sentence, letter) {
     found.push({ index: match.index, end: match.index + phrase.length, y: year ? Number(year) : null, m: monthNumber(name), d: Number(day) });
   }
 
+  found.push(...otherDays(sentence, found));
   found.sort((a, b) => a.index - b.index || b.end - a.end);
   const dated = [];
   let lastEnd = -1;
@@ -259,7 +381,10 @@ function resolveDate(date, sentence, today) {
   const currentYear = isoDate(year, date.m, date.d);
   if (currentYear && currentYear >= today) return currentYear;
   const next = isoDate(year + 1, date.m, date.d) || currentYear;
-  if (DEADLINE_CUE.test(sentence.slice(0, date.index))) return next;
+  const before = sentence.slice(Math.max(0, date.index - 80), date.index);
+  if (WAS_DUE.test(before) && currentYear && daysBetween(currentYear, today) <= NEAR_PAST_DAYS) return currentYear;
+  if (COVERS.test(before) && currentYear && daysBetween(currentYear, today) <= COVERED_DAYS) return currentYear;
+  if (DEADLINE_CUE.test(before) || NEW_DATE.test(before)) return next;
   const clause = clauseOf(sentence, date);
   // Past-tense events ("moved on Dec 2") point at the most recent occurrence, not next year.
   if (PAST_EVENT.test(clause)) return currentYear;
@@ -274,17 +399,17 @@ const FEE_DUE = /\b(?:pay|send)\b.*\b(?:fees?|deposit|balance|bill|fine)\b|\b(?:
 const DROPS = /\b(?:drop|withdraw from) (?:the|an?|your|this|any)\b/i;
 
 // No category when nothing in the sentence says what it is about: the card then explains itself in neutral words.
-function classifySentence(sentence, letter) {
+function classifySentence(sentence, doc) {
   const text = subjectOf(sentence);
   let category;
   let best = 0;
   for (const [name, terms] of Object.entries(CATEGORY_TERMS)) {
     let score = 0;
-    const weak = name === "scholarship" && SCHOLARSHIP_LETTER.test(letter) ? SCHOLARSHIP_WEAK : name === "employment" && WORK_LETTER.test(letter) ? WORK_WEAK : [];
+    const weak = name === "scholarship" && doc.award ? SCHOLARSHIP_WEAK : name === "employment" && doc.work ? WORK_WEAK : [];
     for (const [pattern, weight] of [...terms, ...weak]) {
       if (pattern.test(text)) score += weight;
     }
-    if (name === "employment" && (isOnCampusJob(text) || WORK_HOURS.test(text))) score += 3;
+    if (name === "employment" && (isOnCampusJob(text) || aboutWorkHours(text))) score += 3;
     if (score > best) {
       best = score;
       category = name;
@@ -408,13 +533,14 @@ function matchRule(original, category) {
   for (const rule of RULES) {
     if (rule.category !== category) continue;
     if (RULE_NEEDS[rule.id] && !RULE_NEEDS[rule.id].test(sentence)) continue;
-    let score = 0;
+    // "You will fall below 12 if you remove CS 61C" is about the full-time rule with none of its keywords.
+    let score = rule.id === "on-campus-20" || (rule.id === "full-time" && losesUnits(sentence)) ? 1 : 0;
     for (const keyword of rule.keywords) {
       if (keywordHit(sentence, keyword)) {
         score += Math.max(1, keyword.trim().split(/\s+/).length);
       }
     }
-    if (score > bestScore) {
+    if (score > bestScore || (score && score === bestScore && rule.id === "opt-unemployment")) {
       bestScore = score;
       best = rule;
     }
@@ -462,6 +588,8 @@ function localContext(sentence, index, length, span = 60) {
   return sentence.slice(Math.max(0, index - span), Math.min(sentence.length, index + length + span)).toLowerCase();
 }
 
+// "The flight is December 19", in a letter about the I-20 signature.
+const THE_TRIP = /\b(?:the|this) (?:trip|flight) (?:home )?(?:is|leaves|departs|starts|begins)\b|^(?:flight|trip|departure)\b/i;
 function roleFor(context, sentence, doc) {
   const lower = sentence.toLowerCase();
   if (
@@ -471,7 +599,7 @@ function roleFor(context, sentence, doc) {
     return "move";
   }
   if (/\bsigned\b/.test(context) && (/\bi-20\b/i.test(sentence) || doc.signature)) return "signature";
-  if (/\b(travel|flight|trip|re-?entr\w*)\b/.test(context)) return "travel";
+  if (/\b(travel|flight|trip|fly|flying|re-?entr\w*)\b/.test(context) && (leavesCountry(sentence) || (doc.signature && THE_TRIP.test(sentence)))) return "travel";
   if (/\b(start date|starts?|begins?|first day)\b/.test(context) && (doc.internship || doc.cpt)) {
     return "start";
   }
@@ -502,6 +630,7 @@ const GENERIC_TITLES = new Set([
 
 const ACTION_VERBS =
   "send|submit|sign|return|request|complete|upload|file|pay|register|enroll|apply|update|report|renew|schedule|confirm|turn in|provide|mail|email|finish|accept|drop|book";
+const TO_ACT = new RegExp(`\\b(?:${ACTION_VERBS}|accept\\w*|open|applications?|pick|choose|select|reserve|withdraw|window|renewal|between)\\b`, "i");
 const ACTION_BEFORE = new RegExp(
   `(?:^|[,;:]\\s*|\\bplease\\s+)((?:${ACTION_VERBS})\\b[^,;:]*?)\\s*(?:\\b(?:by|before|no later than|on or before|on|until|due)\\s*)?$`,
   "i",
@@ -509,12 +638,14 @@ const ACTION_BEFORE = new RegExp(
 const ACTION_AFTER = new RegExp(`^\\s*,?\\s*(?:please\\s+)?((?:${ACTION_VERBS})\\b[^,;:.!?]*)`, "i");
 const LAST_DAY = /\b((?:last day|deadline) to [^,;:]+?)\s+(?:is|will be)\s*(?:on\s*)?$/i;
 
+// "Submit the form the week of", "Return the form between": what is left of the words before the date.
+const DANGLING = /(?: (?:the week of|any day|between|from|during|the|of|for|and|or))+$/i;
 // "Please send your CPT letter by March 3" -> "Send your CPT letter"; "The last day to drop a class is Jan 30" ->
 // "Last day to drop a class". Only an instruction at the start of a clause counts.
 function actionTitle(sentence, date) {
   const before = sentence.slice(0, date.index);
   const match = LAST_DAY.exec(before) || ACTION_BEFORE.exec(before) || ACTION_AFTER.exec(sentence.slice(date.end));
-  const phrase = match?.[1]?.trim().replace(/\s+/g, " ");
+  const phrase = match?.[1]?.trim().replace(/\s+/g, " ").replace(DANGLING, "");
   if (!phrase || phrase.length > 70 || phrase.split(" ").length > 9) return null;
   return capitalize(phrase);
 }
@@ -571,8 +702,9 @@ function categoryTitle(mention, ctx, lower) {
   if (mention.category === "scholarship") {
     if (/\brecommend/.test(lower)) return "Recommendation letters due";
     if (/\binterview/.test(lower)) return capitalize(`${award}finalist interviews`);
-    if (isScholarshipDue(lower)) return capitalize(`${award}scholarship due`);
-    return capitalize(`${award}scholarship deadline`);
+    const prize = ctx.grant ? "grant" : "scholarship";
+    if (isScholarshipDue(lower)) return capitalize(`${award}${prize} due`);
+    return capitalize(`${award}${prize} deadline`);
   }
 
   if (mention.category === "employment") {
@@ -586,7 +718,7 @@ function categoryTitle(mention, ctx, lower) {
       return CPT_APPLY.test(lower) ? "CPT application due" : "CPT authorization deadline";
     }
     if (/\bh-?1b\b/.test(lower) && /\bregister/.test(lower)) return "H-1B registration deadline";
-    if (WORK_HOURS.test(lower)) return "On-campus hours limit";
+    if (aboutWorkHours(lower)) return "On-campus hours limit";
     return "Employment deadline";
   }
 
@@ -608,8 +740,10 @@ function categoryTitle(mention, ctx, lower) {
   }
 
   if (mention.category === "academic") {
-    if (aboutUnits(lower) && /\b(units?|credits?|enroll)/.test(lower)) return "Keep full-time enrollment";
-    if (aboutUnits(lower) && /\b(drop|withdraw)/.test(lower)) return "Add/drop deadline";
+    const units = aboutUnits(subjectOf(mention.sentence));
+    if (units && /\b(units?|credits?|enroll|full[- ]time)/.test(lower)) return "Keep full-time enrollment";
+    if (units && /\b(drop|withdraw)/.test(lower)) return "Add/drop deadline";
+    if (losesUnits(subjectOf(mention.sentence))) return "Keep full-time enrollment";
     return "Academic deadline";
   }
 
@@ -637,10 +771,10 @@ function severityFor(mention, amount) {
   return mention.category ? "high" : "medium";
 }
 
-const NOT_PAID = /\brefunds?\b|\b(?:return|claim|release)\w*\b.*\bdeposits?\b|\bdeposit claims?\b|\bdevolver\b|\b(?:dispute|object|objection|appeal|contest|increases?|goes up)\b/;
-const SCHOOL_BILL = /\b(?:tuition|enroll\w*|registration|classes|courses|student account|bursar)\b|học phí|学费/i;
+const NOT_PAID = /\b(?:refunds?|rebates?|reimburs\w+|fafsa|federal student aid)\b|\b(?:return|claim|release)\w*\b.*\bdeposits?\b|\bdeposit claims?\b|\bdevolver\b|\b(?:dispute|object|objection|appeal|contest|increases?|goes up)\b/;
+const SCHOOL_BILL = /\b(?:tuition|enroll\w*|registration|classes|courses|student account|bursar|matr[ií]cula|(?:semester|spring|fall|summer|campus|student|university) (?:fees|bill|balance|charges))\b|học phí|学费/i;
 
-function planFor(mention, amount) {
+function planFor(mention, amount, ctx) {
   const lower = subjectOf(mention.sentence.toLowerCase());
 
   if (mention.role === "offer") {
@@ -688,7 +822,8 @@ function planFor(mention, amount) {
     }
     const award = amount != null ? `the $${amount.toLocaleString("en-US")} award` : "the scholarship";
     return {
-      why: `Miss this deadline and you lose ${award}, which you can receive without FAFSA as an F-1 student.`,
+      // An emergency grant can have its own conditions, so nothing is said about FAFSA.
+      why: ctx.grant ? "Miss this deadline and you lose the grant." : `Miss this deadline and you lose ${award}, which you can receive without FAFSA as an F-1 student.`,
       steps: [
         "Finish the application essay",
         "Request the faculty recommendation letter",
@@ -718,7 +853,7 @@ function planFor(mention, amount) {
         ],
       };
     }
-    if (WORK_HOURS.test(lower)) {
+    if (aboutWorkHours(lower)) {
       return {
         why: "Working more than 20 hours a week while school is in session violates F-1 status.",
         steps: [
@@ -801,7 +936,7 @@ function planFor(mention, amount) {
     };
   }
 
-  if (mention.category === "academic" && !aboutUnits(lower)) {
+  if (mention.category === "academic" && !aboutUnits(subjectOf(mention.sentence))) {
     return {
       why: "Missing this date can hold up your classes or your degree.",
       steps: [
@@ -839,7 +974,7 @@ function buildItem(mention, ctx) {
     amount = ctx.docAmount;
   }
 
-  const plan = planFor(mention, amount);
+  const plan = planFor(mention, amount, ctx);
   const item = {
     title: titleFor(mention, ctx),
     date: mention.date,
@@ -909,7 +1044,9 @@ function derivedItems(mentions, programEnd, today) {
       continue;
     }
     const rule = RULE_BY_ID["cpt-auth"];
-    const due = addDays(start.date, -30);
+    const planned = addDays(start.date, -30);
+    // The 30 days may be gone while the job is still ahead: then it is due today.
+    const due = today && planned < today && start.date >= today ? today : planned;
     items.push({
       title: "Get CPT authorized before your internship",
       date: due,
@@ -938,7 +1075,9 @@ function derivedItems(mentions, programEnd, today) {
     const signature = signatures[0];
     const expiry = addMonths(signature.date, 12);
     const late = addDays(trip.date, 21) > expiry;
-    const date = late ? addDays(trip.date, -3) : expiry;
+    // A flight in the next three days: the signature is due today, and the card isn't dropped as past.
+    const ahead = late ? addDays(trip.date, -3) : expiry;
+    const date = late && ahead < today && trip.date >= today ? today : ahead;
     items.push({
       title: late ? LATE_SIGNATURE_TITLE : "I-20 travel signature expires",
       date,
@@ -1053,7 +1192,7 @@ function relativeItems(relatives, mentions, anchors, ctx, today) {
 // line loses its subject), and each sentence gives its own card. A deadline counted from a date the email doesn't give
 // ("30 days after the hearing") gets a card with no date, because a date is never guessed: `counted` has its wording.
 // `starts` lists the written dates that a time counts from, which are no deadlines themselves.
-function fromTodayItems(input, sentences, relatives, ctx, today, letter) {
+function fromTodayItems(input, sentences, relatives, ctx, today, letter, doc) {
   const whole = relativeDeadlines(input, today);
   const key = (found) => `${found.core} ${found.due || ""}`;
   const counted = new Map(whole.windows.map((found) => [key(found), found]));
@@ -1063,7 +1202,7 @@ function fromTodayItems(input, sentences, relatives, ctx, today, letter) {
   for (const sentence of sentences.map((line) => line.replace(/\s+/g, " "))) {
     const done = relatives.filter((relative) => relative.sentence.replace(/\s+/g, " ") === sentence).map(({ rel }) => rel);
     const { windows, elsewhere } = relativeDeadlines(sentence, today);
-    const category = classifySentence(sentence, input);
+    const category = classifySentence(sentence, doc);
     // The 10-day address rule counts from the move, never from today.
     const matched = matchRule(sentence, category);
     const rule = matched?.id === "sevis-address" ? null : matched;
@@ -1097,7 +1236,8 @@ function fromTodayItems(input, sentences, relatives, ctx, today, letter) {
 // anchors "N weeks before you leave". Both default to the demo student's profile. The server passes fromToday: false,
 // because it checks the model's own dates for "within 10 days".
 export function extractOffline(text, { today, programEnd, plannedTrip, fromToday = true } = {}) {
-  const input = String(text || "");
+  // A deadline may be cut by the line breaks of the mail that carries it: "by January\n13, 2027".
+  const input = unwrap(String(text || "").replace(/<<[\s\S]*?>>/g, " "));
   const day = today || todayISO();
   const sentences = splitSentences(input);
   const doc = {
@@ -1105,20 +1245,25 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
     cpt: /\bcpt\b/i.test(input),
     signature: /\b(i-20|signatures?)\b/i.test(input),
     work: WORK_LETTER.test(input),
+    award: SCHOLARSHIP_LETTER.test(input),
   };
   const ctx = {
     awardName: extractAwardName(input),
+    grant: /\bgrants?\b/i.test(input) && !/\b(?:scholarships?|fellowships?|awards?)\b/i.test(input),
     docAmount: extractDocAmount(input),
   };
 
   const mentions = [];
   const relatives = [];
+  // The dates that the email itself takes back, and the ones it gives as a range: the server holds a model to both.
+  const replaced = [];
+  const ranges = [];
   const letter = numericOrder(input);
   for (const sentence of sentences) {
     const dates = findDates(sentence, letter);
     const rels = findRelatives(sentence);
     if (!dates.length && !rels.length) continue;
-    const category = classifySentence(sentence, input);
+    const category = classifySentence(sentence, doc);
     const rule = matchRule(sentence, category);
     const amount = extractSentenceAmount(sentence);
     const anchorDates = new Map();
@@ -1138,16 +1283,58 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
         described: describedTitle(sentence, rel),
       });
     }
-    for (const date of dates) {
-      let resolved = resolveDate(date, sentence, day);
+    const resolve = (date) => {
+      const resolved = resolveDate(date, sentence, day);
       // Of two readings, the one that is still ahead is the deadline.
-      if (date.other && resolved < day && !PAST_EVENT.test(sentence)) resolved = [resolveDate({ ...date, ...date.other }, sentence, day), resolved].sort().pop();
+      return date.other && resolved < day && !PAST_EVENT.test(sentence) ? [resolveDate({ ...date, ...date.other }, sentence, day), resolved].sort().pop() : resolved;
+    };
+    let joined = null;
+    for (const [i, date] of dates.entries()) {
+      let resolved = resolve(date);
       if (!resolved) continue;
+      if (isReplaced(sentence, dates, i)) {
+        if (!anchorDates.has(date)) replaced.push(resolved);
+        continue;
+      }
       const context = localContext(sentence, date.index, date.end - date.index);
       const dateRule = rule && FILING_RULES.has(rule.id) && EVENT_NEAR.test(context) ? null : rule;
       let role = roleFor(context, sentence, doc);
       // "update your address by Jan 5" states the deadline itself; only the move date gets the 10-day rule.
-      if (role === "move" && DEADLINE_CUE.test(sentence.slice(0, date.index))) role = null;
+      // "Book your flight by January 8": the date is for the task, and not the day of the trip or the move.
+      if ((role === "move" || role === "travel") && DEADLINE_CUE.test(sentence.slice(0, date.index))) role = null;
+      // "Your I-20 must be signed by January 5" asks for a signature; only a date behind us says when it was signed.
+      if (role === "signature" && resolved > day) role = null;
+      let place = date;
+      let range = null;
+      // "January 11–29" is one deadline, not two. A trip, a move or a job keeps the day it starts.
+      if (joined) {
+        ({ place, range } = joined);
+        const covered = COVERS.test(sentence.slice(0, place.index)) && dates.slice(i + 1).some((later) => DEADLINE_CUE.test(sentence.slice(place.end, later.index)));
+        if (covered) {
+          joined = null;
+          continue;
+        }
+        if (joined.date > resolved) joined.date = addMonths(joined.date, -12);
+        if (startsFirst(sentence, place.index, place.end)) resolved = joined.date;
+        ranges.push({ dates: [joined.date, resolve(date)], shown: resolved, note: rangeNote(range, resolved !== joined.date) });
+        range = ranges.at(-1).note;
+        joined = null;
+      } else if (!role && !anchorDates.has(date)) {
+        const next = dates[i + 1];
+        const gap = next ? sentence.slice(date.end, next.index) : "";
+        if (next && !anchorDates.has(next) && (RANGE_GAP.test(gap) || (AND_GAP.test(gap) && BETWEEN.test(sentence.slice(Math.max(0, date.index - 40), date.index))))) {
+          const between = AND_GAP.test(gap) ? BETWEEN.exec(sentence.slice(0, date.index).slice(-40))[0] : "";
+          joined = { date: resolved, place: { index: date.index, end: next.end }, range: (between + sentence.slice(date.index, next.end)).trim().replace(/[.,]+$/, "") };
+          continue;
+        }
+        const week = WEEK_OF.exec(sentence.slice(Math.max(0, date.index - 40), date.index));
+        if (week && !week[1] && !startsFirst(sentence, date.index, date.end)) {
+          const friday = addDays(resolved, (5 - parseDate(resolved).getUTCDay() + 7) % 7);
+          ranges.push({ dates: [resolved, friday], shown: friday, note: `The email gives "${week[0].trim()} ${sentence.slice(date.index, date.end)}"; this is the Friday of that week.` });
+          range = ranges.at(-1).note;
+          resolved = friday;
+        }
+      }
       mentions.push({
         date: resolved,
         sentence,
@@ -1155,8 +1342,9 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
         rule: dateRule,
         amount,
         role,
-        action: actionTitle(sentence, date),
-        described: describedTitle(sentence, date),
+        range,
+        action: actionTitle(sentence, place),
+        described: describedTitle(sentence, place),
         // The date a relative phrase counts from ("before you leave on Mar 23") is not a deadline itself.
         anchorOnly: anchorDates.has(date),
       });
@@ -1172,7 +1360,7 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
     derived.items = derived.items.filter((item) => item.title !== LATE_SIGNATURE_TITLE);
     derived.count = derived.items.length;
   }
-  const soon = fromToday ? fromTodayItems(input, sentences, relative.placed, ctx, day, letter) : { items: [], starts: [] };
+  const soon = fromToday ? fromTodayItems(input, sentences, relative.placed, ctx, day, letter, doc) : { items: [], starts: [] };
   derived.count += relative.items.length + soon.items.length;
   const items = [...derived.items, ...relative.items, ...soon.items];
   const offers = new Set();
@@ -1187,6 +1375,7 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
     // "Within 30 days from January 4": January 4 is the start.
     if (soon.starts.some((start) => start.date === mention.date && start.sentence === mention.sentence.replace(/\s+/g, " "))) continue;
     const item = buildItem(mention, ctx);
+    if (mention.range) item.why += ` ${mention.range}`;
     if (mention.role === "offer") offers.add(item);
     items.push(item);
   }
@@ -1252,7 +1441,7 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
     plan.write,
   ];
 
-  return { items: unique, trace };
+  return { items: unique, trace, replaced: replaced.filter((date) => !mentions.some((mention) => mention.date === date)), ranges };
 }
 
 /* ---------- what the Inbox shows ---------- */

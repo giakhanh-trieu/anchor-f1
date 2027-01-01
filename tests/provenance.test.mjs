@@ -16,6 +16,8 @@ test("provenance: sentences split on line breaks and sentence ends, not inside U
 test("provenance: a date is found in every written form", () => {
   const cases = [
     ["Your flight is on December 2.", "2026-12-02", "December 2"],
+    ["Apply December 2–12, 2026 online.", "2026-12-12", "December 2–12, 2026"],
+    ["Apply between Dec 2 and 12.", "2026-12-12", "Dec 2 and 12"],
     ["Pay by Dec 2 please.", "2026-12-02", "Dec 2"],
     ["Pay by Dec. 2nd please.", "2026-12-02", "Dec. 2nd"],
     ["Due 12/2 at noon.", "2026-12-02", "12/2"],
@@ -110,4 +112,17 @@ test("provenance: a short month and a day-first date are found", () => {
   assert.equal(marked(p), "Jan. 8, 2027");
   assert.equal(marked(sourceSentence("Hạn nộp học phí: 05/01/2027.", { title: "Due", date: "2027-01-05" })), "05/01/2027");
   assert.equal(marked(sourceSentence("Pay by the 8th day of January.", { title: "Due", date: "2027-01-08" })), "8th day of January");
+});
+
+test("provenance: the quote of a wrapped, quoted or quoted-printable email holds its whole date", () => {
+  for (const text of [
+    "Hello,\n\nYour form must reach us no later than January\n13, 2027. Thank you.",
+    "> Your form must reach us no later than January\n> 13, 2027. Thank you.",
+    "Your form must reach us no later than January =\r\n13, 2027. Thank you.",
+  ]) {
+    const [item] = extractOffline(text, { today: "2026-12-29" }).items;
+    const shown = sourceSentence(text, item);
+    assert.equal(shown?.sentence, "Your form must reach us no later than January 13, 2027.", text);
+    assert.equal(marked(shown), "January 13, 2027");
+  }
 });

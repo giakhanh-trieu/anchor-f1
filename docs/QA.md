@@ -70,7 +70,7 @@ using only built-in modules. The Qoder CLI is the model, the Federal Register AP
 hosted on GitHub Pages.
 
 **How did you test it?**
-285 automated tests, up from 13 at the hackathon: the rule engine (OPT window, 10-day address rule, travel
+314 automated tests, up from 13 at the hackathon: the rule engine (OPT window, 10-day address rule, travel
 signature, CPT, 20-hour limit, month-end date math, the Shield score), the extractor across five realistic emails,
 pasted emails and their source quotes, the server gateway against a fake Qoder CLI, every AI answer check, the
 recorded-run replay, My Documents, Travel check (including the six-month passport exemptions and automatic

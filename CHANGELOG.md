@@ -276,4 +276,17 @@ Tests: 235, all passing (`npm test`).
 - **Chinese explanations.** The browser extractor's own explanations and steps are translated. The model's words stay as
   written.
 
-Tests: 285, all passing (`npm test`).
+- **Wrapped emails.** A line break inside a date (one line ends in "January", the next starts with "13, 2027") lost the deadline. Lines that only
+  wrap a sentence are now joined before reading, in plain, quoted (">") and quoted-printable mail.
+- **Ranges and replaced dates.** "January 11–29" is due on its last day and the card names the range. "Extended from
+  January 6 to January 20" gives January 20 only.
+- **F-1 rules stay where they apply.** "You worked more than 25 hours last week" and "You will fall below 12 if you
+  remove CS 61C" get their rule again, and "two units of blood" doesn't. Another subject in the same letter no longer
+  changes a card.
+- **Travel.** "Pay for your flight by January 20" is a deadline again in a letter that names an I-20 signature. A flight
+  in the next three days shows the signature as due today; before, it had no card.
+- **Long texts.** 100,000 characters take about 0.25 s at most; a text with only dates took 7 s or more.
+- **Filter and Chinese.** A saved card without a category has its own "Other" filter. The agent's steps, the remaining
+  explanations and the titles the app writes are translated.
+
+Tests: 314, all passing (`npm test`).

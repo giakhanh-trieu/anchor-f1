@@ -7,7 +7,7 @@
 // week"). Every word list for those three names what may be dropped, so a missing word only leaves an extra card. A time
 // counts as `sure` when the clause shows that the reader must act and today is its start; the others carry a note.
 import { addDays, addMonths, parseDate } from "./rules-engine.js";
-import { NO_STOP, datesIn, datesOk, foreignDates } from "./ai-tasks.js";
+import { NO_STOP, datesIn, datesOk, foreignDates, unwrap } from "./ai-tasks.js";
 
 /* ---------- lengths of time ---------- */
 
@@ -97,15 +97,18 @@ const NEXT_DATE = /^[ ,(]*(?:(?:dated|on|of) )?(?=\d|[a-z]{3,9}\.? \d)[^.;)]{0,2
 // Rates and ages: "20 hours per week", "$20 an hour", "18 years old". "Within 5 days every month" is a deadline.
 const RATE = /^ ?(?:\/|per|each|every|an?) ?(?:hour|shift|day|week|month|year|semester|term|quarter|class|course|credit|unit|person)\b/i;
 const RATED = /(?:\$[\d,.]+|\d|\b(?:once|twice|times|hours?|days?|dollars|cents|units?|credits?)) $/i;
+// "Student employees may not pass 20 hours", "you logged 24 hours": an amount of work.
+const WORKED = /\b(?:work(?:ed|ing|s)?|employees?|workers|shifts?|timesheets?|hours)\b[^.;:]*\b(?:pass|exceed|over|(?<!no )more than|above|up to|limit(?:ed)? (?:of|to)) $|\b(?:work(?:ed)?|logged|entered|clocked) $/i;
 const AGE = /^[ -](?:old|of age)\b/i;
 const DEADLINE_IN = /^(?:within|in|inside(?: of)?|(?:no|not) later than)$/i;
 // "10 days of vacation", "a 4-year program", "the course lasts 15 weeks": how long something is, unless a task follows.
 const MEASURES = /^[ -](?:of (?:[\w-]+ )?(?:vacation|leave|experience|class(?:es)?|training|rest|instruction|study|sleep|travel)|in (?:the|an?|our) (?:lab|library|classroom|field|dorm|gym|studio|city)|(?:(?:training|summer|online|degree) )?(?:program(?:me)?|degree|course|college|university|event|conference|trip|weekend)s?)\b(?![^.;!?\n]* (?:to|before|left)\b)/i;
-const LASTS = /\b(?:courses?|class(?:es)?|program(?:me)?s?|events?|orientation|semester|quarter|probation|workshops?|sessions?|meetings?|exams?|conference|training|trip|flight|warranty) (?:usually |only |will )?(?:lasts?|runs?|takes?)(?: for)? $/i;
-function isAmount(before, { opener, have, count }, after) {
+const LASTS = /\b(?:courses?|class(?:es)?|program(?:me)?s?|events?|orientation|semester|quarter|probation|workshops?|sessions?|meetings?|exams?|conference|training|trip|flight|warranty) (?:usually |only |will )?(?:lasts?|runs?|takes?)(?: for)? $|\bsignatures? (?:usually |only )?(?:lasts?|(?:is|are) (?:valid|good))(?: for)? $/i;
+function isAmount(before, { opener, have, count, unit }, after) {
   if (AGE.test(after)) return true;
   if (DEADLINE_IN.test(opener || "")) return false;
   if (MEASURES.test(after) || LASTS.test(before)) return true;
+  if (!opener && /^h/i.test(unit) && WORKED.test(before)) return true;
   if (RATE.test(after)) return !(have && / to /i.test(after)); // "you have 5 days each month to pay"
   return !opener && /^an?$/i.test(count) && RATED.test(before) && !COUNTED_FROM.test(after);
 }
@@ -270,7 +273,7 @@ const DAY_BEHIND = `(?<!(?:tomorrow|${WEEKDAY}|${MONTH} \\d{1,2}|(?:jan|feb|mar|
 const NAMED = [
   [new RegExp(`\\b(?:(?:by |due )?(?:today|tonight)|immediately|asap|as soon as possible|right away|${DAY_BEHIND}(?:(?:by|before) )?${HOUR}${DAY_AHEAD})`, "gi"), (t) => [t, t]],
   [new RegExp(`\\b(?:${UNTIL} )?(?:${HOUR} )?tomorrow\\b`, "gi"), (t) => [addDays(t, 1), addDays(t, 1)]],
-  [/\bthis week\b|\bend of (?:the |this )?week\b/gi, (t) => [t, addDays(t, toSunday(t))]],
+  [/\bthis week\b|\bend of (?:the |this )?week\b(?! \d)/gi, (t) => [t, addDays(t, toSunday(t))]],
   [/\b(?:by|over|this|due) (?:the |this )?weekend\b/gi, (t) => [t, addDays(t, toSunday(t))]],
   [/\bbefore (?:the |this )?weekend\b/gi, (t) => [t, addDays(t, toSunday(t)), addDays(t, Math.max(0, toSunday(t) - 2))]],
   [/\b(?:end of )?next week\b/gi, (t) => [addDays(t, toSunday(t) + 1), addDays(t, toSunday(t) + 7)]],
@@ -299,7 +302,7 @@ const BY_EVENT = new RegExp(
   `\\b(?:(?:on or before|(?:no|not) later than|prior to|before|until|upon|as soon as|by the time) (?!(?:and|or|now|then|today|tomorrow|tonight|noon|midnight|next|${MONTH})\\b)(?=[a-z])` +
     `|by (?:(?:the|your) )?(?:(?:end|start|beginning|close|first day|last day|date|deadline)\\b|${MONTH}\\b(?!\\.? ?\\d)|(?:[\\w'\u2019-]+ ){0,2}?(?:hearing|trial|closing|interview|appointment|exam|departure|arrival|graduation|commencement|semester|quarter|break|holidays?|birthday|move-?(?:in|out)|date|day|eve|time)\\b)|(?:early|late|mid|end of|in) ?-?${MONTH}\\b(?!\\.? ?\\d)` +
     "|(?:the )?(?:\\d{1,3}(?:st|nd|rd|th)|first|second|third|fifth|tenth|thirtieth|last|very) (?:calendar |business |working )?day (?:of(?! ${MONTH})|after|following|from|before)\\b" +
-    `|the ${WEEKDAY} (?:after|following|before|of) |(?:in|during) the (?:first|second|third|fourth|last) week of\\b|the (?:day|week|month|morning) (?:after|following|before|of(?! ${MONTH})|your|you|when|that|the|we|it)\\b|${UNTIL} ${WEEKDAY},? (?:(?:of|after|following|preceding) |before (?!${HOUR})))[^.,;:!?()\\n]{0,50}(?!\\w)`,
+    `|the ${WEEKDAY} (?:after|following|before|of) |(?:in|during) the (?:first|second|third|fourth|last) week of\\b|(?:by|before|in|during|until|due) (?:the )?week (?:\\d{1,2}|${ONES.slice(0, 16).reverse().join("|")})\\b|the (?:day|week|month|morning) (?:after|following|before|of(?! ${MONTH})|your|you|when|that|the|we|it)\\b|${UNTIL} ${WEEKDAY},? (?:(?:of|after|following|preceding) |before (?!${HOUR})))[^.,;:!?()\\n]{0,50}(?!\\w)`,
   "gi",
 );
 
@@ -359,9 +362,8 @@ const SENTENCE_STOP = new RegExp(`(?<!\\b[A-Z])[.!?]${NO_STOP}\\s`, "g");
  * `written` names its month ("by the end of March") and has no start.
  */
 export function relativeDeadlines(text, today) {
-  // One character per run of spaces. A line that doesn't start with a small letter keeps its break: it is a new line or
-  // list item, not a wrapped sentence.
-  const lines = String(text).replace(/\s+/g, (gap, at, all) => (gap.includes("\n") && !/\p{Ll}/u.test(all[at + gap.length] || "") ? "\n" : " "));
+  // One character per run of spaces. The breaks that are left end a line, a list item or a paragraph.
+  const lines = unwrap(text).replace(/\s+/g, (gap) => (gap.includes("\n") ? "\n" : " "));
   const flat = lines.replace(/\n/g, " ");
   // The stop in "U.S. " or "Jan. 8" doesn't end a sentence.
   const stops = [0, ...[...lines.matchAll(SENTENCE_STOP)].map((m) => m.index + 2), lines.length];
@@ -393,7 +395,7 @@ export function relativeDeadlines(text, today) {
     const have = HAVE.test(opener || "");
     const vague = !count && !next && /^within \w+s$/i.test(phrase); // "within days"
     if (!count && !vague && !(WITHIN.test(opener || "") && (next || /^(?:within|inside) the /i.test(phrase)))) continue; // "the day after", "a school week"
-    const span = { opener, have, count, joint, phrase };
+    const span = { opener, have, count, joint, phrase, unit: unitWord || "" };
     if (isAmount(before, span, after) || (/\d(?:st|nd|rd|th) day$/i.test(phrase) && datesIn(phrase + after.slice(0, 20)).some((d) => d.m))) continue;
     taken.push([match.index, match.index + phrase.length]);
     if (!mine(place, span)) continue;
@@ -496,6 +498,7 @@ export function relativeDeadlines(text, today) {
     }
     const days = business || /\u5de5\u4f5c\u65e5/.test(phrase);
     const count = Number(digits) || FOREIGN_NUMBERS[digits.toLowerCase()];
+    if (!count) continue; // "0 días"
     const to = addSpan(today, count, week ? "week" : month ? "month" : hour ? "hour" : "day", Boolean(days));
     windows.push({ ...found, sure: foreignActs(sentence), given: Boolean(event || near) && !dated, from: today, due: to, to: addDays(to, days ? 2 : 0), longest: addDays(to, days ? 2 : 0) });
   }

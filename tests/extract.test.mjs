@@ -5,6 +5,8 @@ import { SAMPLES } from "../web/data/persona.js";
 import { addAllPlan, extractOffline, resultStatus, retraceForShown, sameDeadline, uniqueShown } from "../web/engine/extract.js";
 import { LETTERS, EVENTS, UNUSUAL, NOT_YOURS, LABELED, AIMED, UNSEEN } from "./fixtures/deadline-wording.mjs";
 import { EXPLAINS, TOPICS } from "./fixtures/card-topics.mjs";
+import { DEADLINES, NO_DEADLINE, WHOLE_LETTERS } from "./fixtures/fresh-deadlines.mjs";
+import { NO_KEYWORD, NOT_THE_RULE, SENTENCES, TRUE_RULE } from "./fixtures/fresh-topics.mjs";
 
 const TODAY = "2026-12-04";
 
@@ -341,7 +343,7 @@ test("no card in the labeled sets explains units, work hours, taxes, a job or a 
     units: /\b(?:units?|credits?|enroll\w*|regist\w*|courses?|class(?:es)?|drop\w*|withdr\w*)\b/i,
     hours: /\b(?:work\w*|jobs?|shifts?|employ\w*|supervisor|on-campus)\b/i,
     tax: /\b(?:tax\w*|irs|w-?2|1040\S*|8843|1042\S*)\b/i,
-    job: /\b(?:jobs?|employ\w*|work\w*|offers?|hire|intern\w*|opt|cpt|i-9|i-765|timesheet)\b/i,
+    job: /\b(?:jobs?|employ\w*|work\w*|offers?|hire|intern\w*|opt|cpt|i-9|i-765|i-983|ead|stem|unemploy\w*|timesheet)\b/i,
     scholarship: /\b(?:scholarships?|grants?|awards?|fellowships?)\b/i,
     bill: /\b(?:tuition|enroll\w*|classes|courses|registration)\b|học phí|学费/i,
   };
@@ -527,4 +529,259 @@ test("written dates in Spanish, Vietnamese and Chinese are read", () => {
   for (const text of ["Entregue el formulario antes del 15 de enero.", "Hạn chót là ngày 15 tháng 1 năm 2027.", "Nộp đơn trước ngày 15/1/2027.", "请在2027年1月15日之前提交表格。"]) {
     assert.deepEqual(dates(text), ["2027-01-15"], text);
   }
+});
+
+/* ---------- wrapped lines ---------- */
+
+const datesOn29 = (text) => cardsOn29(text).map((item) => item.date || "undated");
+const oneLine = [...[...LABELED, ...AIMED, ...UNSEEN].map(([, text]) => text), ...DEADLINES.map(([text]) => text)].filter((text) => !text.includes("\n"));
+const CHINESE = /[\u4e00-\u9fff]/;
+
+test("a line break at any place in a sentence loses no deadline", () => {
+  const lost = [];
+  for (const text of oneLine) {
+    const all = datesOn29(text);
+    for (let i = 1; i < text.length; i++) {
+      // Chinese has no spaces, so its lines break between any two characters that aren't one number.
+      const cut = text[i] === " " ? [text.slice(0, i), text.slice(i + 1)] : CHINESE.test(text) && !/\d\d/.test(text.slice(i - 1, i + 1)) ? [text.slice(0, i), text.slice(i)] : null;
+      if (!cut) continue;
+      const got = datesOn29(cut.join("\n"));
+      if (all.some((date) => !got.includes(date))) lost.push(cut.join(" / "));
+    }
+  }
+  assert.deepEqual(lost, []);
+});
+
+test("mail wrapped at 60 to 78 characters gives the same cards, also quoted or sent as quoted-printable", () => {
+  const wrapAt = (text, width, end) => {
+    const lines = [""];
+    for (const word of text.split(" ")) {
+      if (lines.at(-1) && lines.at(-1).length + 1 + word.length > width) lines.push(word);
+      else lines[lines.length - 1] += (lines.at(-1) ? " " : "") + word;
+    }
+    return lines.join(end);
+  };
+  const cards = (text) => cardsOn29(text).map((item) => [item.date, item.category, item.ruleId, item.why]);
+  const english = oneLine.filter((text) => !CHINESE.test(text));
+  for (const width of [60, 72, 78])
+    for (const end of ["\n", " \r\n", "\n> ", " =\r\n", "\u00a0\n"]) {
+      const lead = "The office sent you this letter about your account and we ask you to read it with care. ";
+      assert.deepEqual(english.filter((text) => String(cards(wrapAt(lead + text, width, end))) !== String(cards(lead + text))), [], JSON.stringify([width, end]));
+    }
+});
+
+test("paragraphs, list items, table rows and header lines keep their break", () => {
+  for (const [text, want] of [
+    ["Forms for January\n\n13 people have signed up.", []],
+    ["Bring by January\n- 13 copies of the form", []],
+    ["1. Pay the fee by January 8\n2. Send the form by January 12", ["2027-01-08", "2027-01-12"]],
+    ["Form A | January 8, 2027\nForm B | January 12, 2027", ["2027-01-08", "2027-01-12"]],
+    ["Subject: Forms for January\nDate: 13 forms", []],
+  ]) assert.deepEqual(datesOn29(text), want, text);
+  for (const rows of [["a) send the form by January 8", "b) pay the late fee by January 12"], ["form a | January 8, 2027", "form b | January 12, 2027"], ["- send the form by January 8", "- pay the late fee by January 12"]])
+    assert.deepEqual(cardsOn29(rows.join("\n")).map((item) => rows.findIndex((row) => row.endsWith(item.evidence))), [0, 1], rows[0]);
+});
+
+/* ---------- replaced dates, ranges and week numbers ---------- */
+
+test("a date that the email takes back gets no card", () => {
+  const rows = [
+    ["We extended the deadline from January 6 to January 20.", "2027-01-20"],
+    ["The deadline moved from January 6 to 20.", "2027-01-20"],
+    ["Your hearing was rescheduled from Jan. 12 to Feb. 2, 2027.", "2027-02-02"],
+    ["The due date is now January 27 instead of January 13.", "2027-01-27"],
+    ["Pay by January 27, not January 13.", "2027-01-27"],
+    ["Please ignore the earlier date of January 5; the form is due January 19.", "2027-01-19"],
+    ["The January 5 deadline has been moved to January 19.", "2027-01-19"],
+    ["The interview, originally January 5, is now January 12.", "2027-01-12"],
+    ["The form was due January 5 but is now due January 19.", "2027-01-19"],
+    ["La cita se cambió del 7 de enero al 14 de enero de 2027.", "2027-01-14"],
+    ["Lịch hẹn dời từ ngày 6/1/2027 sang ngày 16/1/2027.", "2027-01-16"],
+    ["截止日期由1月6日延至1月20日。", "2027-01-20"],
+    ["The old forms were due November 20.", ""],
+  ];
+  assert.deepEqual(rows.map(([text]) => [text, datesOn29(text).join()]).filter((row, i) => row[1] !== rows[i][1]), []);
+});
+
+test("two dates that both count stay, also beside a date that moved", () => {
+  for (const [text, ...want] of [
+    ["Rent is due January 5 and the hearing was moved to January 19.", "2027-01-05", "2027-01-19"],
+    ["Payments are due January 5 and January 19.", "2027-01-05", "2027-01-19"],
+    ["Submit the draft by January 12 and the final version by February 16.", "2027-01-12", "2027-02-16"],
+    ["Move out by January 5; move in on January 19.", "2027-01-05", "2027-01-19"],
+    ["Not later than January 6, send the form; the review is January 19.", "2027-01-06", "2027-01-19"],
+    ["The deadline was January 20.", "2027-01-20"],
+  ]) assert.deepEqual(datesOn29(text), want, text);
+});
+
+test("a range is one deadline on its last day, and the card names the range", () => {
+  const rows = [
+    ["Applications are accepted January 11–29, 2027.", "2027-01-29", "January 11–29, 2027"],
+    ["Apply 11-29 January 2027.", "2027-01-29", "11-29 January 2027"],
+    ["Apply between January 11 and 29.", "2027-01-29", "between January 11 and 29"],
+    ["You can submit the petition between March 1 and March 15, 2027.", "2027-03-15", "between March 1 and March 15, 2027"],
+    ["Pick up your badge any day from Jan 4 to Jan 8.", "2027-01-08", "Jan 4 to Jan 8"],
+    ["Open enrollment runs from January 4 through January 22, 2027.", "2027-01-22", "January 4 through January 22, 2027"],
+    ["Pay your fees 1/11/2027 - 1/29/2027.", "2027-01-29", "1/11/2027 - 1/29/2027"],
+    ["Return it December 20 – January 8, 2027.", "2027-01-08", "December 20 – January 8, 2027"],
+    ["Puede inscribirse del 4 al 15 de enero de 2027.", "2027-01-15", "4 al 15 de enero de 2027"],
+    ["Nộp đơn từ ngày 4 đến ngày 15 tháng 1 năm 2027.", "2027-01-15", "4 đến ngày 15 tháng 1 năm 2027"],
+    ["申请时间为2027年3月1日至15日。", "2027-03-15", "2027年3月1日至15日"],
+  ];
+  for (const [text, date, range] of rows) {
+    const items = cardsOn29(text);
+    assert.deepEqual(items.map((item) => item.date), [date], text);
+    assert.ok(items[0].why.endsWith(`The email gives "${range}"; this is its last day.`), items[0].why);
+  }
+});
+
+test("what someone attends keeps its first day, and a week ends on its Friday", () => {
+  for (const [text, date, note] of [
+    ["Interviews are January 11–15, 2027.", "2027-01-11", /first day/],
+    ["Your internship runs June 1 to August 20, 2027.", "2027-06-01", /first day/],
+    ["Submit the form the week of January 11, 2027.", "2027-01-15", /"the week of January 11, 2027"; this is the Friday of that week/],
+    ["Submit the form by the week of January 11, 2027.", "2027-01-11", /^(?!.*The email gives)/],
+    ["Pay by January 11 to 5 different offices.", "2027-01-11", /^(?!.*The email gives)/],
+  ]) {
+    const items = cardsOn29(text);
+    assert.deepEqual(items.map((item) => item.date), [date], text);
+    assert.match(items[0].why, note, text);
+  }
+});
+
+test("a date by which the I-20 must be signed is the deadline, not the day it was signed", () => {
+  for (const text of ["Your I-20 must be signed for travel by January 5.", "Get your I-20 signed for travel before January 5."]) {
+    const items = cardsOn29(text);
+    assert.deepEqual(items.map((item) => [item.date, item.category]), [["2027-01-05", "immigration"]], text);
+    assert.doesNotMatch(items[0].why, /signature from/);
+  }
+  assert.deepEqual(datesOn29("Your I-20 was signed for travel on January 8, 2026. Signatures are valid for 12 months."), ["2027-01-08"]);
+});
+
+test("a week of the term has no date, and an amount of zero days doesn't stop the reading", () => {
+  assert.deepEqual(datesOn29("Project proposals are due in week 5 of the semester."), ["undated"]);
+  assert.deepEqual(datesOn29("Drop classes without a W by the end of week 3."), ["undated"]);
+  assert.deepEqual(datesOn29("Tiene 0 días para responder. Responda antes del 8 de enero de 2027."), ["2027-01-08"]);
+});
+
+/* ---------- letters and sentences written after the rules ---------- */
+
+test("every deadline of the fresh letters gets a card, except one that counts back from another date", () => {
+  const lost = DEADLINES.flatMap(([text, ...want]) => want.filter((date) => !datesOn29(text).includes(date)).map((date) => [text, date]));
+  assert.deepEqual(lost, [["The closing is February 20, 2027. Submit your documents 10 days before the closing.", "2027-02-10"]]);
+  const extra = DEADLINES.filter(([text, ...want]) => cardsOn29(text).some((item) => item.date && !want.includes(item.date))).map(([text]) => text);
+  assert.deepEqual(extra, ["* Lease signing: Feb. 2, 2027\n* Keys must be returned by Jan. 31, 2027", "The closing is February 20, 2027. Submit your documents 10 days before the closing."]);
+  assert.ok(NO_DEADLINE.filter((text) => cardsOn29(text).length).length <= 15, "cards for texts with no deadline");
+});
+
+const explainedAs = (why) => Object.keys(EXPLAINS).find((name) => EXPLAINS[name].test(why)) || why;
+const LAW = ["units", "hours", "tax", "scholarship", "signature", "extension", "opt"];
+const wrongCards = (rows) =>
+  rows.flatMap(([text, category, explained]) => {
+    const [item] = cardsOn29(text);
+    const got = [item?.category || "other", item && explainedAs(item.why)];
+    return category.split("/").includes(got[0]) && (!explained || explained.split("/").includes(got[1])) ? [] : [[text, ...got]];
+  });
+
+test("fresh sentences: the category is right, and an unsure card gives the general explanation, never another subject's", () => {
+  const wrong = wrongCards(SENTENCES);
+  assert.deepEqual(wrong.filter(([text, category]) => !SENTENCES.find((row) => row[0] === text)[1].split("/").includes(category)), []);
+  assert.deepEqual(wrong.filter(([, , explained]) => explained !== "neutral"), []);
+  assert.ok(wrong.length <= 7, JSON.stringify(wrong));
+});
+
+test("a sentence that names its subject without the usual keyword still gets the right card", () => {
+  assert.deepEqual(wrongCards(NO_KEYWORD), [["Taking a semester off? Tell us by January 20, 2027.", "other", "neutral"]]);
+});
+
+test("a real F-1 or award rule keeps its card beside a word with an everyday meaning", () => {
+  assert.deepEqual(wrongCards(TRUE_RULE), []);
+  assert.deepEqual(TRUE_RULE.filter(([text, , , rule]) => rule && !cardsOn29(text).some((item) => item.ruleId === rule)).map(([text]) => text), []);
+  const [hours] = cardsOn29("You worked more than 25 hours last week; fix your schedule by January 8.");
+  assert.deepEqual([hours.ruleId, hours.severity, hours.category], ["on-campus-20", "critical", "employment"]);
+  const [units] = cardsOn29("You will fall below 12 if you remove CS 61C, so talk to an adviser by January 20.");
+  assert.deepEqual([units.ruleId, units.severity, units.category, units.title], ["full-time", "critical", "academic", "Keep full-time enrollment"]);
+});
+
+test("a word of an F-1 or award rule in another subject gives no rule and no Critical", () => {
+  const others = SENTENCES.filter(([, , explained]) => explained === "neutral").map(([text]) => text);
+  const wrong = [...NOT_THE_RULE, ...others].filter((text) => cardsOn29(text).some((item) => item.severity === "critical" || LAW.includes(explainedAs(item.why))));
+  assert.deepEqual(wrong, []);
+});
+
+test("a long text takes time in proportion to its length", () => {
+  const filled = (unit) => unit.repeat(Math.ceil(100_000 / unit.length));
+  cardsOn29(filled("Pay by January 15, 2027.\n").slice(0, 5000));
+  for (const unit of ["January 15, 2027\n", "January 15, 2027 ", "within 10 days ", "You must send the signed form to the office and pay the fee by January 15, 2027, ", "Return the form by January 15, 2027. You have 10 days to pay.\n"]) {
+    const start = performance.now();
+    cardsOn29(filled(unit));
+    const ms = performance.now() - start;
+    assert.ok(ms < 2000, `${JSON.stringify(unit)}: ${Math.round(ms)} ms for 100,000 characters`);
+  }
+});
+
+/* ---------- a sentence keeps its own subject inside a letter ---------- */
+
+test("another subject in the same letter doesn't change what a sentence's card says, and hides no deadline", () => {
+  const lead = [
+    "Thank you for the scholarship essay you sent us.", "The emergency grant helps students in need.", "Congratulations on your internship offer.", "Our office signed your I-20 on January 8, 2026.",
+    "You are enrolled in 13 units this term.", "Your campus job is at the library.", "The IRS wrote to you about your taxes.", "Enjoy your trip home over winter break.", "Your tuition bill is on the portal.",
+  ];
+  // These two speak of an essay or "the deadline" with no subject of their own, so the letter gives it.
+  const open = ["Work on the essay and submit it by January 25.", "The deadline was extended by 10 days."];
+  const say = (item) => [item.date, item.category, item.ruleId, explainedAs(item.why)].join();
+  const texts = [...SENTENCES.map(([text]) => text), ...NOT_THE_RULE, ...TOPICS.map(([text]) => text)].filter((text) => !open.includes(text));
+  const changed = lead.flatMap((first) =>
+    texts
+      .filter((text) => {
+        const [alone] = cardsOn29(text);
+        return alone && !cardsOn29(`${first}\n\n${text}`).some((item) => say(item) === say(alone) && item.evidence === alone.evidence);
+      })
+      .map((text) => [first, text]),
+  );
+  assert.deepEqual(changed, []);
+});
+
+test("whole letters give the dates of their deadlines and no others", () => {
+  const got = WHOLE_LETTERS.map(([text]) => [text, datesOn29(text).sort().join(" ")]);
+  assert.deepEqual(got.filter((row, i) => row[1] !== WHOLE_LETTERS[i][1]), []);
+});
+
+test("a date beside the word trip or flight is the trip only when the sentence says so", () => {
+  const signed = "Your I-20 was signed on January 8, 2026.";
+  for (const text of ["Pay for your flight by January 20, 2027.", "The trip hazard gets fixed on January 20, 2027."])
+    assert.ok(datesOn29(`${signed}\n\n${text}`).includes("2027-01-20"), text);
+  assert.deepEqual(datesOn29(`${signed}\n\nThe flight is January 20, 2027.`), ["2027-01-17"]);
+});
+
+test("each Chinese sentence has its own subject", () => {
+  const [form, deposit] = cardsOn29("学费须在1月29日前缴纳。申请表须在1月22日前提交。");
+  assert.deepEqual([form.date, form.category, form.evidence], ["2027-01-22", undefined, "申请表须在1月22日前提交。"]);
+  assert.deepEqual([deposit.date, deposit.category], ["2027-01-29", "money"]);
+});
+
+test("a flight in the next three days makes the signature due today", () => {
+  const [item] = cardsOn29("Your flight to Taipei leaves December 30, 2026. Your I-20 was signed on January 10, 2026.");
+  assert.deepEqual([item.date, item.ruleId, item.severity], ["2026-12-29", "i20-travel", "critical"]);
+});
+
+test("a letter about several things: each card has its own subject", () => {
+  const text = `Your spring housing forms must reach us no later than January
+13, 2027. Applications for the emergency grant are accepted January 11–29,
+2027 in the student portal.
+
+We extended the deadline for the health survey from January 6 to January
+20, 2027.
+
+You worked more than 25 hours last week; fix your schedule by January 8, 2027.
+You will fall below 12 if you remove CS 61C, so talk to an adviser by
+January 22, 2027.`;
+  assert.deepEqual(cardsOn29(text).map((item) => [item.date, item.category, item.ruleId]), [
+    ["2027-01-08", "employment", "on-campus-20"],
+    ["2027-01-13", undefined, undefined],
+    ["2027-01-20", undefined, undefined],
+    ["2027-01-22", "academic", "full-time"],
+    ["2027-01-29", "scholarship", undefined],
+  ]);
+  assert.match(cardsOn29(text)[4].why, /^Miss this deadline and you lose the grant\. The email gives "January 11–29, 2027"/);
 });

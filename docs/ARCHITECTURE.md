@@ -155,6 +155,12 @@ the wrong tool.
   it is the sender's own action ("we will reply within 3 days"), a past fact ("she was approved in 5 days"), a rate
   ("20 hours per week"), a length ("a 4-year program") or an age ("18 years old"). A date after the time allowed is
   still dropped.
+- **Wrapped mail:** `unwrap()` in `web/engine/ai-tasks.js` joins a line break that only wraps a sentence, also in quoted
+  (">") and quoted-printable mail. Blank lines, list items and table rows keep their break. The server, the offline
+  extractor and the source quote read the same joined text.
+- **Ranges and replaced dates:** "January 11–29" is one card on its last day, and the card names the range. Days someone
+  attends ("interviews January 11–15") stay on the first one. "Extended from January 6 to January 20" gives only January
+  20. The server holds the model's dates to the same reading.
 - **"Check this date":** the card carries this note when the code had to assume something. A time counted from today says
   so, unless the email itself names today or this letter as the start. A numeric date that reads two ways ("05/01/2027")
   names both, unless another date in the letter or the weekday beside it settles the order. The note also shows when the
@@ -164,27 +170,28 @@ the wrong tool.
   results say so.
 - **What a card says:** `classifySentence()` in `web/engine/extract.js` picks a category only from words in the sentence,
   after it takes out phrases that mean something else ("office hours", "drop off", "opt out"). With no such word the card
-  has no category: the app shows "Other" and Medium, a neutral explanation and no official rule. The full-time rule needs
-  a sentence about units, enrollment or dropping a class; a transcript or an exam gets a general academic explanation.
+  has no category: the app shows "Other" and Medium, a neutral explanation and no official rule. The full-time and
+  the 20-hour rule need evidence in the same clause (units and a class, hours and work), so "two units of blood" gets
+  neither. A transcript or an exam gets a general academic explanation.
 - **What happens to the rest:** anything else is dropped and counted. `bestMatch()` picks the engine date that fits
   the item's title (a window-opening item never takes the closing date), and `redate()` records "Rule engine set the
   date to … (model said …)" in the item. The same pass removes dollar figures the email never states and replaces CPT
   advice with the OPT item when the job starts after graduation.
 - **Why:** a fabricated citation or an off-by-one legal date is catastrophic and unauditable; code is
-  testable (285 tests), reproducible offline, and identical on the static link, so the demo cannot
+  testable (314 tests), reproducible offline, and identical on the static link, so the demo cannot
   give a different answer because the venue Wi-Fi died.
 
 ## 6. Testing
 
-`npm test` runs `node --test tests/*.test.mjs`: 13 files, 285 tests, all passing, exit code 0.
+`npm test` runs `node --test tests/*.test.mjs`: 13 files, 314 tests, all passing, exit code 0.
 
 | File | Tests | Covers |
 | ---- | ----- | ------ |
 | `tests/rules-engine.test.mjs` | 11 | OPT window, SEVIS address +10, travel signature, CPT, 20-hour limit, month-end clamp, Status Shield; the demo profile has no internship until the offer email arrives |
-| `tests/extract.test.mjs` | 43 | The offline extractor on the built-in samples, plus relative deadlines ("two weeks before you leave", "within 60 days of your program end") specific titles (CPT, OPT/I-765, tuition), and the same wording table as the server tests |
+| `tests/extract.test.mjs` | 64 | The offline extractor on the built-in samples, plus relative deadlines ("two weeks before you leave", "within 60 days of your program end") specific titles (CPT, OPT/I-765, tuition), the same wording table as the server tests, wrapped mail, ranges, replaced dates, whole letters, what each card explains, and the time a long text takes |
 | `tests/inbox-email.test.mjs` | 27 | Pasted emails: stated deadlines, titles from the email, dedupe, injection filter |
-| `tests/provenance.test.mjs` | 11 | Source quotes: which email sentence each card came from |
-| `tests/server.test.mjs` | 51 | The server gateway against a fake Qoder CLI: cache, fallback, busy limits, Origin and Host checks, date checks, and every row of `tests/fixtures/deadline-wording.mjs` (how letters word a deadline, and what must happen to it) |
+| `tests/provenance.test.mjs` | 12 | Source quotes: which email sentence each card came from |
+| `tests/server.test.mjs` | 56 | The server gateway against a fake Qoder CLI: cache, fallback, busy limits, Origin and Host checks, date checks, and every row of `tests/fixtures/deadline-wording.mjs` (how letters word a deadline, and what must happen to it) |
 | `tests/ai-tasks.test.mjs` | 18 | Answer checks for the brief, policy explanation, DSO email polish and What-if |
 | `tests/money-review.test.mjs` | 12 | Money plan checks |
 | `tests/ask.test.mjs` | 21 | Ask Anchor answers and citations |
@@ -192,7 +199,7 @@ the wrong tool.
 | `tests/travel.test.mjs` | 20 | Travel check |
 | `tests/calendar.test.mjs` | 12 | Calendar month view and grouping |
 | `tests/recorded-runs.test.mjs` | 13 | Replay of the recorded live runs on the static site, and undated cards beside a live answer |
-| `tests/i18n.test.mjs` | 18 | The Chinese interface |
+| `tests/i18n.test.mjs` | 20 | The Chinese interface |
 
 ## 7. Demo-readiness review: where each item stands
 
@@ -205,7 +212,7 @@ A Qoder CLI review on Dec 4 listed ten demo risks. This is where each one stands
 | 3 | A live failure silently switched to the offline extractor | Fixed. The last trace step says why ("Live agent timed out, used offline extractor") |
 | 4 | Up to about 90 s of waiting if `qodercli` hangs | Still bounded, not shorter: the server stops the CLI at 85 s and the browser gives the whole run 95 s, keeping 5 s for the offline answer |
 | 5 | Live dates came from the model without a rule-engine check | Fixed. `crossCheckDates()` checks every live date (section 5) |
-| 6 | `npm test` exited 1 | Fixed. `npm test` exits 0 with 285 passing tests |
+| 6 | `npm test` exited 1 | Fixed. `npm test` exits 0 with 314 passing tests |
 | 7 | `qodercli` floats at `^1.1.106` and the CLI output parser is heuristic | Open. The parser is covered by the server tests against a fake Qoder CLI |
 | 8 | On the static link the watcher returned `[]` | Fixed. The static site serves the saved Federal Register snapshot (section 3) |
 | 9 | The server bound every interface | Fixed. `server.listen(PORT, "127.0.0.1")`, and POST requests must come from the app itself (Origin and Host checks) |

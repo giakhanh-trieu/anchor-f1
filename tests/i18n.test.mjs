@@ -2,14 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 
-import { translate, templateOf, getLang } from "../web/i18n/index.js";
+import { translate, templateOf, getLang, hasEntry } from "../web/i18n/index.js";
 import { DICT } from "../web/i18n/zh.js";
 import { answerOffline } from "../web/engine/ask-offline.js";
 import { RULES } from "../web/data/rules.js";
-import { PERSONA, DOCUMENTS, SEED_ITEMS } from "../web/data/persona.js";
+import { DEMO_TODAY, PERSONA, DOCUMENTS, SAMPLES, SEED_ITEMS } from "../web/data/persona.js";
 import { deriveDeadlines } from "../web/engine/rules-engine.js";
-import { extractOffline } from "../web/engine/extract.js";
+import { extractOffline, retraceForShown } from "../web/engine/extract.js";
+import { OFFLINE_NOTE } from "../web/engine/agent.js";
 import { TOPICS } from "./fixtures/card-topics.mjs";
+import { NO_KEYWORD, SENTENCES, TRUE_RULE } from "./fixtures/fresh-topics.mjs";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const CJK = /[㐀-鿿]/;
@@ -118,6 +120,36 @@ test("i18n: a card's explanation and steps read in Chinese", () => {
     assert.ok(translated(item.why.replace(/ (?:Check this date|Counted) .*$| Check this date: .*$/, "")), item.why);
     for (const step of item.steps.filter((s) => !/ by \d{4}-/.test(s))) assert.ok(translated(step), step);
   }
+});
+
+test("i18n: explanations, steps, app-written titles and the trace of every sample and letter are Chinese", () => {
+  const letters = [...SAMPLES.map((sample) => [sample.text, DEMO_TODAY]), ...[...SENTENCES, ...NO_KEYWORD, ...TRUE_RULE].map(([text]) => [text, "2026-12-29"])];
+  const english = new Set();
+  const check = (line) => translated(line) || english.add(line);
+  for (const [text, today] of letters) {
+    const { items, trace } = extractOffline(text, { today });
+    trace.forEach(check);
+    for (const item of items) {
+      item.why.split(/ (?=Check this date: |The email gives ")/).forEach(check);
+      // "Complete Form I-9" and "Send your CPT letter by Jan 8" are the email's own task.
+      item.steps.filter((step) => !text.includes(step) && !/ by \d{4}-/.test(step)).forEach(check);
+      // A title that names the award or repeats the email's words stays as written.
+      const ownWords = item.title.toLowerCase().split(" ").every((word) => text.toLowerCase().includes(word) || word === "due");
+      if (!ownWords && !/ (?:scholarship (?:due|deadline)|finalist interviews)$/.test(item.title)) check(item.title);
+    }
+  }
+  assert.deepEqual([...english], []);
+  check(`Wrote 9 steps across 3 items and sorted them by date. ${OFFLINE_NOTE}`);
+  assert.equal(translate("Classified 2 dated obligations and 1 with no known date: money 2, other 1."), "已将 2 项有日期和 1 项日期未知的义务分类：财务 2，其他 1。");
+  assert.equal(translate('The email gives "January 11–29"; this is its last day.'), "邮件写的是“January 11–29”；这里显示的是最后一天。");
+  assert.equal(retraceForShown(["", "Classified 1 dated obligation: other 1.", "", "", ""], [], "2026-12-29")[1], "No dated obligations to classify.");
+  assert.ok(translated("No dated obligations to classify."));
+});
+
+test("i18n: a card title is translated only when the app wrote it", () => {
+  assert.ok(hasEntry("Tuition payment due"));
+  assert.ok(hasEntry("Get CPT authorized before your internship"));
+  for (const title of ["Return the signed form", "Go to the office", "Due diligence form due"]) assert.ok(!hasEntry(title), title);
 });
 
 test("i18n: getLang falls back to English without storage", () => {

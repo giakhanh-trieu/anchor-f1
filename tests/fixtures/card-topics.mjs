@@ -12,6 +12,12 @@ export const EXPLAINS = {
   workshop: /^The OPT workshop/,
   tax: /^Every F-1 student must file the required tax forms/,
   scholarship: /^Miss this deadline and you lose the /,
+  signature: /^Without a valid travel signature/,
+  extension: /^Your DSO can only extend your I-20/,
+  recommend: /^Recommenders must submit/,
+  interview: /^Finalist interviews/,
+  offer: /^If you do not sign and return the offer/,
+  opt: /^USCIS must receive your I-765/,
   neutral: /^Missing this deadline can create a status or financial problem\./,
 };
 

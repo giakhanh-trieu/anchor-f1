@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { answerOffline, sanitizeAskResult, offTopicAnswer, NO_MATCH_ANSWER } from "../web/engine/ask-offline.js";
 import { createHash } from "node:crypto";
-import { TASKS, TASK_NAMES, AI_SETTING, AI_SETTINGS, datesIn, numericDates, datesOk, dollarsIn, dollarsOk } from "../web/engine/ai-tasks.js";
+import { TASKS, TASK_NAMES, AI_SETTING, AI_SETTINGS, datesIn, numericDates, datesOk, dollarsIn, dollarsOk, unwrap } from "../web/engine/ai-tasks.js";
 import { PERSONA } from "../web/data/persona.js";
 import { addMonths, deriveDeadlines } from "../web/engine/rules-engine.js";
 import { checkNote, orderNote, quoteFits, relativeDeadlines, startNote } from "../web/engine/relative-dates.js";
@@ -1158,11 +1158,14 @@ function addNote(item, note) {
   item.why = `${item.why || ""} ${note}`.trim();
 }
 
-async function crossCheckDates(items, text, today) {
+async function crossCheckDates(items, message, today) {
+  const text = unwrap(message);
   let found = [];
+  let replaced = [];
+  let ranges = [];
   try {
     const { extractOffline } = await import(pathToFileURL(path.join(ROOT, "web", "engine", "extract.js")).href);
-    found = extractOffline(text, { today, fromToday: false }).items;
+    ({ items: found, replaced, ranges } = extractOffline(text, { today, fromToday: false }));
   } catch (error) {
     log(`offline reading skipped: ${error.message}`);
   }
@@ -1239,8 +1242,10 @@ async function crossCheckDates(items, text, today) {
   // 3. Anything else must carry a date the email states, or one its relative wording ("within 30 days") allows.
   const { windows, elsewhere } = relativeDeadlines(text, today);
   const offlineDates = new Set(found.map((o) => o.date));
+  // The email may take a date back ("moved from January 6 to January 20"): that one is no deadline any more.
+  const isReplaced = (item) => replaced.includes(item.date) && !offlineDates.has(item.date);
   const fromText = (item) => {
-    if (EVENT_RULES.has(item.ruleId)) return false;
+    if (EVENT_RULES.has(item.ruleId) || isReplaced(item)) return false;
     if (datesOk(item.date, textDates) || offlineDates.has(item.date)) return true;
     const fits = windows.filter((w) => item.date >= w.from && item.date <= w.to);
     // "Within 1-2 weeks" is due at its shorter end; an item the model put at the longer one moves there.
@@ -1255,15 +1260,24 @@ async function crossCheckDates(items, text, today) {
   // it is worse than showing it unchecked, so it stays with the email's wording, unless the model quotes a sentence
   // that gives another time.
   const fromElsewhere = (item) => {
-    if (EVENT_RULES.has(item.ruleId) || item.date < today) return false;
+    if (EVENT_RULES.has(item.ruleId) || item.date < today || isReplaced(item)) return false;
     const found = elsewhere.find((e) => quoteFits(item.evidence, e, text, today));
     if (found) addNote(item, checkNote(found.wording));
     return Boolean(found);
   };
 
+  // "January 11–29" is one deadline: the model's item goes to the same day the offline reading shows.
+  const settleRange = (item) => {
+    const range = ranges.find((r) => r.dates.includes(item.date));
+    if (!range || EVENT_RULES.has(item.ruleId) || (item.date !== range.shown && offlineDates.has(item.date))) return;
+    if (item.date !== range.shown) redate(item, range.shown);
+    addNote(item, range.note);
+  };
+
   const kept = [];
   let rejected = 0;
   for (const item of items) {
+    settleRange(item);
     if (fromEmail(item) || fromProfile(item) || fromText(item) || fromElsewhere(item)) {
       markUnclear(item);
       kept.push(item);
