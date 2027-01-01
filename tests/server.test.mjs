@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { LETTERS, EVENTS, UNUSUAL, NOT_YOURS, LABELED, AIMED, UNSEEN } from "./fixtures/deadline-wording.mjs";
 import { DEADLINES, WHOLE_LETTERS } from "./fixtures/fresh-deadlines.mjs";
 import { LATE_NOTICES, REPLY_ABOVE_QUOTE } from "./fixtures/changed-dates.mjs";
+import { MENTIONED, STILL_DEADLINES } from "./fixtures/mentioned-dates.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, "..");
@@ -501,6 +502,22 @@ test("server: a time counted from a letter starts on the day of the letter", asy
   assert.equal(late?.date, "2026-12-20");
   assert.match(late.why, /This date has passed\.$/);
   assert.equal(late.why.match(/This date has passed\./g).length, 1, late.why);
+});
+
+test("server: a model's item for a date that is only mentioned is marked, and a deadline is not", async () => {
+  const ask = async (text, item) => {
+    reply({ items: [{ title: "From the newsletter", category: "academic", severity: "high", mentioned: true, ...item }], trace: [] });
+    const r = await (await post("/api/agent", { text, today: "2027-02-03", fresh: true })).json();
+    assert.equal(r.engine, "qoder", text);
+    return r.items[0];
+  };
+  for (const [text, date] of MENTIONED) assert.deepEqual([(await ask(text, { date })).date, (await ask(text, { date, evidence: text })).mentioned], [date, true], text);
+  for (const [text, date] of STILL_DEADLINES) {
+    const item = await ask(text, { date });
+    assert.deepEqual([item?.date, item?.mentioned], [date, undefined], text);
+  }
+  // The model read more than the sentence: a task in its title keeps the deadline.
+  assert.equal((await ask("The film festival is March 27.", { date: "2027-03-27", title: "Submit your film" })).mentioned, undefined);
 });
 
 test("server: late notices and replies above a quoted email keep the model's date", async () => {

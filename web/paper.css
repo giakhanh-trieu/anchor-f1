@@ -77,6 +77,50 @@ h1 {
   border-bottom: 0;
 }
 
+/* Dates with no request: plain lines on the page, so they never read as deadline cards. */
+.mentioned {
+  margin-top: var(--s5);
+}
+.mentioned h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.mentioned p {
+  margin: var(--s1) 0 var(--s2);
+  font-size: 13.5px;
+}
+.mentioned ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mentioned li {
+  display: grid;
+  grid-template-columns: 56px 1fr auto;
+  gap: var(--s4);
+  align-items: baseline;
+  padding: var(--s2) 0;
+}
+.mentioned .when {
+  font-size: 13.5px;
+}
+.mentioned-said {
+  min-width: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .mentioned li {
+    grid-template-columns: 56px 1fr;
+    row-gap: 0;
+  }
+  .mentioned .btn {
+    grid-column: 2;
+    justify-self: start;
+    margin-left: -10px;
+  }
+}
+
 /* Next moves: rows inside one card, not cards inside a card. */
 .moves {
   gap: 0 !important;

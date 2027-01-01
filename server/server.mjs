@@ -1171,11 +1171,13 @@ async function crossCheckDates(items, message, today) {
   let dated = [];
   let letterDay = null;
   let keepPromises = () => {};
+  let markNews = () => {};
   try {
-    const { extractOffline, checkShownDates } = await import(pathToFileURL(path.join(ROOT, "web", "engine", "extract.js")).href);
+    const { extractOffline, checkShownDates, markMentioned } = await import(pathToFileURL(path.join(ROOT, "web", "engine", "extract.js")).href);
     const reading = extractOffline(text, { today, fromToday: false });
     ({ items: found, replaced, ranges, dated, letterDay } = reading);
     keepPromises = (items) => checkShownDates(items, reading, today);
+    markNews = (items) => markMentioned(items, reading);
   } catch (error) {
     log(`offline reading skipped: ${error.message}`);
   }
@@ -1347,6 +1349,8 @@ async function crossCheckDates(items, message, today) {
     return { items: [], rejected: rejected + kept.length };
   }
   keepPromises(kept);
+  // The newsletter's "The exhibit opens March 5" is no deadline, whatever the model calls it.
+  markNews(kept);
   return { items: kept, rejected };
 }
 

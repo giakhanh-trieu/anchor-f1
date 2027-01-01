@@ -313,6 +313,8 @@ Tests: 235, all passing (`npm test`).
 - A change told by a roommate, made for teachers or tied to a doctor's note keeps the first date. "Disregard this if you
   pay by February 12" and "essay due February 12 - slides now due March 5" keep both. A question makes no task.
 - A day that asks nothing of the reader has a card that says so.
+- News with a date ("The library opens a new exhibit on March 5") is listed under **Also mentioned**, below the results. It is
+  no card, no count and no part of **Add all to timeline**, and one click adds it. Any wording Anchor can't place stays a deadline.
 
 **Cards, pages and wording.**
 
@@ -323,4 +325,4 @@ Tests: 235, all passing (`npm test`).
   date of its saved scan.
 - No page scrolls sideways at 390 or 360 px, and the remaining English lines of the Chinese interface are translated.
 
-Tests: 373, all passing (`npm test`).
+Tests: 379, all passing (`npm test`).

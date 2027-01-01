@@ -2,10 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { SAMPLES } from "../web/data/persona.js";
-import { addAllPlan, extractOffline, needsYear, resultStatus, retraceForShown, sameDeadline, shownItem, splitNotes, uniqueShown } from "../web/engine/extract.js";
+import { addAllPlan, extractOffline, markMentioned, needsYear, planTrace, resultStatus, retraceForShown, sameDeadline, shownItem, splitNotes, uniqueShown } from "../web/engine/extract.js";
 import { LETTERS, EVENTS, UNUSUAL, NOT_YOURS, LABELED, AIMED, UNSEEN } from "./fixtures/deadline-wording.mjs";
 import { EXPLAINS, TOPICS } from "./fixtures/card-topics.mjs";
 import { DONE_CHANGES, FIRST_OR_LAST, LATE_NOTICES, LONG_GONE, MOVED_EVENT, NEXT_ROUND, NEXT_YEAR, NOT_FOR_YOU, ONLY_OFFERED, PART_OF_MONTH, REPLY_ABOVE_QUOTE, REQUEST_PASSED, SAME_DUTY, SINCE_LETTER, STILL_AHEAD, TOLD_AS_GONE, TWO_DUTIES } from "./fixtures/changed-dates.mjs";
+import { MENTIONED, STILL_DEADLINES } from "./fixtures/mentioned-dates.mjs";
 import { DEADLINES, NO_DEADLINE, WHOLE_LETTERS } from "./fixtures/fresh-deadlines.mjs";
 import { NO_KEYWORD, NOT_THE_RULE, SENTENCES, TRUE_RULE } from "./fixtures/fresh-topics.mjs";
 
@@ -800,6 +801,58 @@ test("a day that asks nothing of the reader has a card that says so, and a reque
     assert.ok(cardsOnFeb3(text).every((item) => !item.why.startsWith(MENTIONED)), text);
   const asked = [...DEADLINES, ...WHOLE_LETTERS].filter(([text]) => cardsOn29(text).some((item) => item.why.startsWith(MENTIONED) && /\b(?:must|due|deadline|submit)\b/i.test(item.evidence)));
   assert.deepEqual(asked, []);
+});
+
+test("a date that asks nothing of the reader is marked as mentioned, and no deadline", () => {
+  for (const [text, date] of MENTIONED) {
+    const items = cardsOnFeb3(text);
+    assert.deepEqual(items.map((item) => [item.date, item.mentioned]), [[date, true]], text);
+  }
+});
+
+test("a deadline stays one, also beside a date that is only mentioned", () => {
+  for (const [text, date] of STILL_DEADLINES) {
+    const items = cardsOnFeb3(`${text}\n\nThe chess club picnic is May 22.`);
+    assert.ok(items.some((item) => item.date === date && !item.mentioned), text);
+    assert.ok(items.every((item) => item.date !== date || !item.mentioned), text);
+    assert.equal(cardsOnFeb3(`The chess club picnic is May 22.\n\nWe wish everyone a good week.\n\n${text}`).find((item) => item.date === "2027-05-22")?.mentioned, true, text);
+  }
+});
+
+test("no deadline of the earlier texts is only mentioned", () => {
+  for (const [text] of [...DEADLINES, ...WHOLE_LETTERS, ...LATE_NOTICES, ...REQUEST_PASSED, ...TWO_DUTIES]) assert.deepEqual([cardsOn29(text), cardsOnFeb3(text)].flat().filter((item) => item.mentioned && /\b(?:must|due|deadline|submit|by)\b/i.test(item.evidence)), [], text);
+  assert.equal(cardsOnFeb3("The jazz band plays on February 20.")[0].mentioned, true);
+});
+
+test("a mentioned date is not counted, not added with the rest, and becomes a deadline when it is added", () => {
+  const found = cardsOnFeb3("The jazz band plays on February 20.\n\nThe lab report is due March 9.");
+  const at = found.findIndex((item) => item.mentioned);
+  assert.deepEqual([found.length, at], [2, 0]);
+  assert.equal(resultStatus(found[at], at), "mentioned");
+  assert.deepEqual(addAllPlan(found).add, [1]);
+  assert.equal(planTrace(found, "2027-02-03").extract, "Found 1 deadline.");
+  assert.match(planTrace(found, "2027-02-03").classify, /^Classified 1 dated obligation:/);
+  // The title is the email's own sentence, so the timeline says what the day is.
+  assert.equal(found[at].title, "The jazz band plays on February 20.");
+  const { mentioned, ...added } = found[at];
+  assert.equal(mentioned, true);
+  assert.equal(resultStatus(found[at], at, [added]), "on-timeline");
+  assert.equal(resultStatus(added, at), "add");
+  // The timeline's own entry, and a second card that is a deadline, both make it one.
+  assert.equal(shownItem(found[at], [added]).mentioned, undefined);
+  const shorter = { ...added, steps: [] };
+  for (const pair of [[found[at], shorter], [shorter, found[at]]]) assert.deepEqual(uniqueShown(pair).map((item) => item.mentioned), [undefined]);
+  assert.equal(uniqueShown([found[at], { ...found[at] }])[0].mentioned, true);
+});
+
+test("an official rule, an amount or a missed day keeps a card a deadline", () => {
+  const reading = extractOffline("The jazz band plays on February 20.", { today: "2027-02-03" });
+  const marked = (extra) => {
+    const item = { title: "Jazz band", date: "2027-02-20", ...extra };
+    markMentioned([item], reading);
+    return item.mentioned;
+  };
+  assert.deepEqual([{}, { ruleId: "sevis-address" }, { amount: 40 }, { passed: true }, { title: "Pay for the band" }].map(marked), [true, undefined, undefined, undefined, undefined]);
 });
 
 test("a class ring, a moved motion and an intern who painted bring no F-1 rule", () => {
