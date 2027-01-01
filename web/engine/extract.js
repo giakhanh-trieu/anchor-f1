@@ -32,6 +32,13 @@ const JUST_PASSED_DAYS = 62;
 const IN_DOUBT_DAYS = 95;
 // A day that is less than three months ahead is not read as one of last year on a past verb alone ("she said it was due").
 const LONG_PAST_DAYS = 275;
+// A late notice can also name a coming day ("PAST DUE: please pay by February 19"). Further back than this, the day is
+// late only when the words right after it say so.
+const LATE_DAYS = 200;
+const IS_LATE = /^[^,;.]{0,60}\b(?:is|are|now|still|already) (?:overdue|past[- ]due|unpaid|late)\b|^ ?\((?:overdue|past[- ]due|late|unpaid)\)/i;
+// Two to three months back, "please return the form by November 20" is over, and a permit or a lease comes up again.
+const ASKED_BY = /\b(?:please|return|send|submit|pay)\b[^.;]*\bby $/i;
+const COMES_UP = /\b(?:permits?|enrollment|ead|leases?|registration|expir\w+|renew\w*)\b/i;
 // "The old forms were due November 20": the date was the deadline and is not pushed on to next year.
 const WAS_DUE = /\b(?:was|were)(?: (?:originally|previously|first|initially))?(?: (?:due|set|scheduled|planned))?(?: (?:for|on|by|before))? $|\b(?:originally|previously) (?:(?:due|set|scheduled|planned) )?(?:(?:for|on|by) )?$/i;
 
@@ -705,6 +712,9 @@ function sentDay(text, letter, today) {
 
 // The same, or the date at the head of a letter: where "within 30 days of this letter" starts.
 function letterDayOf(text, letter, today) {
+  // A reply stands above the older email that it quotes.
+  const from = text.search(/\b(?:this|our) (?:e-?mail|message|letter|notice|notification)\b/i);
+  if (from >= 0) text = text.slice(0, from);
   const sent = sentDay(text, letter, today);
   if (sent < today) return sent;
   const head = text.split(/\n+/).map((line) => line.trim()).filter(Boolean).slice(0, 6);
@@ -768,13 +778,15 @@ function dayPassed(date, sentence, today, sent = today) {
   const before = sentence.slice(Math.max(0, date.index - 80), date.index);
   const back = daysBetween(last, today);
   const owed = paidLate(sentence, date);
-  if (owed === "late" || (owed && back <= LONG_PAST_DAYS)) return last;
+  if (owed && (back <= LATE_DAYS || (owed === "late" && IS_LATE.test(sentence.slice(date.end))))) return last;
   const toldAsGone = () => {
     if (WAS_DUE.test(before)) return back <= (WAS_SET.test(before) ? NEAR_PAST_DAYS : LONG_PAST_DAYS) || (date.alone && WAS_OWED.test(before) && !REPORTED.test(before) && !STILL_IS.test(sentence.slice(date.end)));
     return back <= NEAR_PAST_DAYS && PAST_EVENT.test(clauseOf(sentence, date)) && !DEADLINE_CUE.test(before) && !NEW_DATE.test(before);
   };
   const since = daysBetween(last, sent);
-  const meant = since <= JUST_PASSED_DAYS || OVERDUE.test(before) || toldAsGone() || (since <= IN_DOUBT_DAYS && (verbIsPast(sentence, date) || comesAgain(sentence)));
+  // "By the end of November" has its "by" inside the date.
+  const askedBy = ASKED_BY.test(`${before}${/^by /i.test(sentence.slice(date.index)) ? "by " : ""}`) && !COMES_UP.test(sentence) && periodOf(sentence, false) !== "yearly";
+  const meant = since <= JUST_PASSED_DAYS || OVERDUE.test(before) || toldAsGone() || (since <= IN_DOUBT_DAYS && (verbIsPast(sentence, date) || comesAgain(sentence) || askedBy));
   return meant && !yearTold(date, sentence, today, sent) ? last : null;
 }
 
@@ -1762,10 +1774,13 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
     const back = last ? daysBetween(last, day) : 0;
     const wasDue = WAS_OWED.test(before);
     const owed = paidLate(sentence, date);
+    // "Your visa expired on May 2" has passed, and "the trip was moved to March 5" is a few weeks ahead.
+    const farAhead = daysBetween(day, read) > JUST_PASSED_DAYS;
+    const toldPast = date.alone && !WAS_SET.test(before) && (WAS_DUE.test(before) || (farAhead && (verbIsPast(sentence, date) || BEHIND.test(aroundDate(sentence, date)[1]))));
     return {
       wasDue,
       gone: OVERDUE.test(before) || owed === "late" || (WAS_DUE.test(before) && back <= NEAR_PAST_DAYS),
-      doubt: last && read >= day && !ofNextYear && (back <= NEAR_PAST_DAYS || owed || (date.alone && WAS_DUE.test(before) && !WAS_SET.test(before) && !/\b(?:old|former|original|previous)\b/i.test(before))) ? last : null,
+      doubt: last && read >= day && !ofNextYear && (back <= NEAR_PAST_DAYS || owed || (toldPast && !/\b(?:old|former|original|previous)\b/i.test(before))) ? last : null,
     };
   };
   const everyMonth = EVERY_MONTH.test(input);
@@ -2066,9 +2081,10 @@ function keepYear(items, dated, computed, today) {
     const { gone, wasDue, next, at } = own[0] || {};
     const { period, sentence } = dated[at] || {};
     // "Your rent was due July 10" is one payment that is gone, and not the last of a row.
-    if (item.passed && (gone || period === "unknown" || (wasDue && period))) note(item, passedNote());
-    else if (item.passed && period && period !== "yearly") note(item, passedNote(nextOne(item.date, period, today), `${period} ${period === "monthly" || MONTHLY.test(sentence) || PAID.test(sentence) ? "payment" : "deadline"}`));
-    else if (item.passed) note(item, passedNote(next || addMonths(item.date, 12)));
+    const told = (item.why || "").includes(passedNote());
+    if (item.passed && !told && (gone || period === "unknown" || (wasDue && period))) note(item, passedNote());
+    else if (item.passed && !told && period && period !== "yearly") note(item, passedNote(nextOne(item.date, period, today), `${period} ${period === "monthly" || MONTHLY.test(sentence) || PAID.test(sentence) ? "payment" : "deadline"}`));
+    else if (item.passed && !told) note(item, passedNote(next || addMonths(item.date, 12)));
     const doubt = item.date >= today && own.length && own.every((date) => date.doubt) ? own[0].doubt : null;
     if (doubt && !(item.why || "").includes(doubt)) note(item, yearNote(doubt));
   }

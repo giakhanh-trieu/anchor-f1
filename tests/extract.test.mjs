@@ -5,7 +5,7 @@ import { SAMPLES } from "../web/data/persona.js";
 import { addAllPlan, extractOffline, needsYear, resultStatus, retraceForShown, sameDeadline, shownItem, splitNotes, uniqueShown } from "../web/engine/extract.js";
 import { LETTERS, EVENTS, UNUSUAL, NOT_YOURS, LABELED, AIMED, UNSEEN } from "./fixtures/deadline-wording.mjs";
 import { EXPLAINS, TOPICS } from "./fixtures/card-topics.mjs";
-import { DONE_CHANGES, FIRST_OR_LAST, MOVED_EVENT, NEXT_ROUND, NEXT_YEAR, NOT_FOR_YOU, ONLY_OFFERED, PART_OF_MONTH, SAME_DUTY, SINCE_LETTER, STILL_AHEAD, TOLD_AS_GONE, TWO_DUTIES } from "./fixtures/changed-dates.mjs";
+import { DONE_CHANGES, FIRST_OR_LAST, LATE_NOTICES, LONG_GONE, MOVED_EVENT, NEXT_ROUND, NEXT_YEAR, NOT_FOR_YOU, ONLY_OFFERED, PART_OF_MONTH, REPLY_ABOVE_QUOTE, REQUEST_PASSED, SAME_DUTY, SINCE_LETTER, STILL_AHEAD, TOLD_AS_GONE, TWO_DUTIES } from "./fixtures/changed-dates.mjs";
 import { DEADLINES, NO_DEADLINE, WHOLE_LETTERS } from "./fixtures/fresh-deadlines.mjs";
 import { NO_KEYWORD, NOT_THE_RULE, SENTENCES, TRUE_RULE } from "./fixtures/fresh-topics.mjs";
 
@@ -918,6 +918,31 @@ test("a day that is told as gone never comes back as next year's", () => {
   assert.ok(!needsYear("You moved on 2026-12-02.", 13));
   // Two to three months back, what is finished has a card that asks for nothing.
   for (const text of ["Your hearing was held on November 16.", "Registration ended November 20."]) assert.equal(cardsOnFeb3(text)[0].title, "Date in the email", text);
+});
+
+test("a late notice that names a coming day shows that day", () => {
+  for (const [text, date] of LATE_NOTICES) assert.ok(cardsOnFeb3(text).some((item) => item.date === date && !item.passed), text);
+});
+
+test("past words about a day long gone leave a note with the day that passed", () => {
+  assert.ok(!/can also mean/.test(cardsOnFeb3("The trip was moved to March 5.")[0].why));
+  for (const [text, date, last] of LONG_GONE) {
+    const [item] = cardsOnFeb3(text);
+    assert.equal(item.date, date, text);
+    assert.ok(item.why.endsWith(`it can also mean ${last}.`), `${text} ${item.why}`);
+  }
+});
+
+test("a request two to three months back has passed, and the note gives next year's day", () => {
+  for (const [text, date, next] of REQUEST_PASSED) {
+    const [item] = cardsOnFeb3(text);
+    assert.equal(item.date, date, text);
+    assert.ok(item.passed && item.why.endsWith(`This date has passed. If the email means next year, it is ${next}.`), `${text} ${item.why}`);
+  }
+});
+
+test("\"this email\" above a quoted one is the newer of the two", () => {
+  for (const [text, date] of REPLY_ABOVE_QUOTE) assert.deepEqual(cardsOnFeb3(text).filter((item) => !item.passed).map((item) => item.date), [date], text);
 });
 
 test("a part of a month has a day, and the note quotes the email", () => {

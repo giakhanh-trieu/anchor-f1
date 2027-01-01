@@ -175,11 +175,11 @@ the wrong tool.
   such as the end of a travel signature, is not such a day.
 - **Days a year ahead:** "January 30 of next year" is next year's. For "every January 10", "spring 2028" and a day that is
   three to six months behind, the card has the coming day, and its note names the one that passed.
-- **Two to three months back:** the words decide. "Open enrollment ends November 15" is the coming day, and "we asked you to
-  send it by November 30" is the one that passed. Either way there is a card, and its note names the other day. "Your rent
+- **Two to three months back:** the words decide. "Open enrollment ends November 15" is the coming day, and "please return
+  the form by November 30" is the one that passed. Either way there is a card, and its note names the other day. "Your rent
   was due August 1" and "your bill due July 20 is now overdue" stay in the past at any distance.
 - **Parts of a month:** "by early March" is March 5, "by mid-March" March 15 and "by late March" March 31, with a note that
-  quotes the email. When the model dates "the second Monday of March", the server can't check the day, so it keeps a day
+  quotes the email. When the model dates "due the second Monday of March", the server can't check the day, so it keeps a day
   in that month and adds the same note.
 - **"Within 30 days of this letter":** the time starts on the day that the letter gives for itself, or else today.
 - **Two promises about every card:** `keepYear` and `nameEarlier` in `web/engine/extract.js` run last, in the browser and
@@ -206,21 +206,21 @@ the wrong tool.
   date to … (model said …)" in the item. The same pass removes dollar figures the email never states and replaces CPT
   advice with the OPT item when the job starts after graduation.
 - **Why:** a fabricated citation or an off-by-one legal date is catastrophic and unauditable; code is
-  testable (368 tests), reproducible offline, and identical on the static link, so the demo cannot
+  testable (373 tests), reproducible offline, and identical on the static link, so the demo cannot
   give a different answer because the venue Wi-Fi died.
 
 ## 6. Testing
 
-`npm test` runs `node --test tests/*.test.mjs`: 16 files, 368 tests, all passing, exit code 0.
+`npm test` runs `node --test tests/*.test.mjs`: 16 files, 373 tests, all passing, exit code 0.
 
 | File | Tests | Covers |
 | ---- | ----- | ------ |
 | `tests/rules-engine.test.mjs` | 15 | OPT window, SEVIS address +10, travel signature, CPT, 20-hour limit, month-end clamp, Status Shield; the demo profile has no internship until the offer email arrives |
-| `tests/extract.test.mjs` | 91 | The offline extractor on the built-in samples, plus relative deadlines ("two weeks before you leave", "within 60 days of your program end") specific titles (CPT, OPT/I-765, tuition), the same wording table as the server tests, wrapped mail, ranges, replaced dates, whole letters, what each card explains, and the time a long text takes |
+| `tests/extract.test.mjs` | 95 | The offline extractor on the built-in samples, plus relative deadlines ("two weeks before you leave", "within 60 days of your program end") specific titles (CPT, OPT/I-765, tuition), the same wording table as the server tests, wrapped mail, ranges, replaced dates, whole letters, what each card explains, and the time a long text takes |
 | `tests/inbox-email.test.mjs` | 27 | Pasted emails: stated deadlines, titles from the email, dedupe, injection filter |
 | `tests/provenance.test.mjs` | 12 | Source quotes: which email sentence each card came from |
 | `tests/date-guarantees.test.mjs` | 2 | 7,000 sentences built from templates and read on days all over the year, in the browser and through the server: no card hides an earlier date, and no day that has just passed turns into next year's |
-| `tests/server.test.mjs` | 63 | The server gateway against a fake Qoder CLI: cache, fallback, busy limits, Origin and Host checks, date checks, and every row of `tests/fixtures/deadline-wording.mjs` (how letters word a deadline, and what must happen to it) |
+| `tests/server.test.mjs` | 64 | The server gateway against a fake Qoder CLI: cache, fallback, busy limits, Origin and Host checks, date checks, and every row of `tests/fixtures/deadline-wording.mjs` (how letters word a deadline, and what must happen to it) |
 | `tests/ai-tasks.test.mjs` | 18 | Answer checks for the brief, policy explanation, DSO email polish and What-if |
 | `tests/money-review.test.mjs` | 12 | Money plan checks |
 | `tests/ask.test.mjs` | 22 | Ask Anchor answers and citations |
@@ -243,7 +243,7 @@ A Qoder CLI review on Dec 4 listed ten demo risks. This is where each one stands
 | 3 | A live failure silently switched to the offline extractor | Fixed. The last trace step says why ("Live agent timed out, used offline extractor") |
 | 4 | Up to about 90 s of waiting if `qodercli` hangs | Still bounded, not shorter: the server stops the CLI at 85 s and the browser gives the whole run 95 s, keeping 5 s for the offline answer |
 | 5 | Live dates came from the model without a rule-engine check | Fixed. `crossCheckDates()` checks every live date (section 5) |
-| 6 | `npm test` exited 1 | Fixed. `npm test` exits 0 with 368 passing tests |
+| 6 | `npm test` exited 1 | Fixed. `npm test` exits 0 with 373 passing tests |
 | 7 | `qodercli` floats at `^1.1.106` and the CLI output parser is heuristic | Open. The parser is covered by the server tests against a fake Qoder CLI |
 | 8 | On the static link the watcher returned `[]` | Fixed. The static site serves the saved Federal Register snapshot (section 3) |
 | 9 | The server bound every interface | Fixed. `server.listen(PORT, "127.0.0.1")`, and POST requests must come from the app itself (Origin and Host checks) |

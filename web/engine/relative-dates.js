@@ -331,9 +331,9 @@ export function namedDays(text, today) {
   ];
 }
 // Case counts: "may" and "march" are words, too.
-const MONTH_WORD = new RegExp(`(?:[\\w'\u2019-]+ ){0,4}(?<!\\d(?:st|nd|rd|th)?(?: of)? )\\b(${MONTHS.map((name) => name[0].toUpperCase() + name.slice(1)).join("|")})\\b(?! (?:i|we|you|be|not|the)\\b)(?!\\.? ?\\d{1,2}(?!\\d))`, "g");
-/** The months that a text names with no day beside them, "the second Monday of March": the number of each and its wording. */
-export const monthsNamed = (text) => [...String(text || "").replace(/\s+/g, " ").matchAll(MONTH_WORD)].map(([wording, name]) => ({ month: MONTHS.indexOf(name.toLowerCase()) + 1, wording }));
+const MONTH_WORD = new RegExp(`\\b(?:the )?(?:early|mid|middle of|late|(?:end|first|second|third|fourth|last)(?: \\w+)? of)[ -](${MONTHS.map((name) => name[0].toUpperCase() + name.slice(1)).join("|")})\\b(?! (?:i|we|you|be|not|the)\\b)(?!\\.? ?\\d{1,2}(?!\\d))`, "g");
+/** The months that a deadline names with no day, "due the second Monday of March": the number of each and its wording. */
+export const monthsNamed = (text) => String(text || "").split(/(?<=[.!?])\s+|\n{2,}/).filter((line) => /\b(?:by|before|until|due)\b/i.test(line)).flatMap((line) => [...line.replace(/\s+/g, " ").matchAll(MONTH_WORD)]).map(([wording, name]) => ({ month: MONTHS.indexOf(name.toLowerCase()) + 1, wording }));
 const DAY_OF_DATE = new RegExp(`\\b(?:${WEEKDAY}|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)$`, "i");
 const BY_EVENT = new RegExp(
   `\\b(?:(?:on or before|(?:no|not) later than|prior to|before|until|upon|as soon as|by the time) (?!(?:and|or|now|then|today|tomorrow|tonight|noon|midnight|next|${MONTH})\\b)(?=[a-z])` +

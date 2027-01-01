@@ -1300,12 +1300,12 @@ async function crossCheckDates(items, message, today) {
     return Boolean(found);
   };
 
-  // 5. "The second Monday of March": the code can't count that day, but the model may have. A day in that month stays.
+  // 5. "Due the second Monday of March": the code can't count that day, but the model may have. A day in the coming one of
+  // that month stays.
   let inMonth = 0;
   const fromMonth = (item) => {
-    if (EVENT_RULES.has(item.ruleId) || item.date < today || isReplaced(item)) return false;
-    const quote = String(item.evidence || "").trim();
-    const found = monthsNamed(quote && text.includes(quote) ? quote : text).find(({ month }) => month === Number(item.date.slice(5, 7)));
+    if (EVENT_RULES.has(item.ruleId) || item.date < today || item.date > addMonths(today, 12) || isReplaced(item)) return false;
+    const found = monthsNamed(text).find(({ month }) => month === Number(item.date.slice(5, 7)));
     if (!found) return false;
     addNote(item, checkNote(found.wording));
     inMonth += 1;

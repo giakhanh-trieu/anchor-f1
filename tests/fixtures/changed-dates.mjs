@@ -169,10 +169,11 @@ export const NEXT_YEAR = [
   ["Open enrollment ends November 15.", "2027-11-15", "2026-11-15"],
   ["Your next visit is November 9.", "2027-11-09", "2026-11-09"],
   ["Respond to the records request by November 12.", "2027-11-12", "2026-11-12"],
+  ["Please renew your parking permit by November 12.", "2027-11-12", "2026-11-12"],
+  ["Submit your lease renewal by November 12.", "2027-11-12", "2026-11-12"],
   ["Your flight credit must be used by November 30.", "2027-11-30", "2026-11-30"],
   ["The portal opens December 1.", "2027-12-01", "2026-12-01"],
   ["Winter housing closes December 2.", "2027-12-02", "2026-12-02"],
-  ["Send the form by the end of November.", "2027-11-30", "2026-11-30"],
   ["The form you received is due November 20.", "2027-11-20", "2026-11-20"],
   ["We told you that the form is due November 20.", "2027-11-20", "2026-11-20"],
   ["The form is due July 1.", "2027-07-01"],
@@ -180,6 +181,8 @@ export const NEXT_YEAR = [
 
 // Told as gone: no later day, however long ago it was. [text, the card's day if there is one, next year's day if the note gives it]
 export const TOLD_AS_GONE = [
+  ["Your bill due May 20 is now overdue.", "2026-05-20"],
+  ["Payment due: May 20 (PAST DUE)", "2026-05-20"],
   ["Your appeal was due November 25.", "2026-11-25"],
   ["Your appeal was due September 20.", "2026-09-20"],
   ["Your appeal was due July 20.", "2026-07-20", "2027-07-20"],
@@ -219,6 +222,7 @@ export const STILL_AHEAD = [
   ["We have not received the deposit due February 20.", "2027-02-20"],
   ["Your hearing was scheduled for March 5.", "2027-03-05"],
   ["The deadline was February 20.", "2027-02-20"],
+  ["The trip was moved to March 5.", "2027-03-05"],
 ];
 
 // A part of a month stands for one of its days, and the note quotes it. [text, date, wording]
@@ -286,4 +290,55 @@ export const FIRST_OR_LAST = [
   ["The coupon works February 5 to February 28.", "2027-02-28", "last"],
   ["Insurance coverage period: February 15, 2027 to August 14, 2027", "2027-08-14", "last"],
   ["Ana works February 5 to February 28.", "2027-02-05", "first"],
+];
+
+// Two to three months back, a request is over, and the note gives the coming day. [text, the passed day, next year's]
+export const REQUEST_PASSED = [
+  ["Please return the signed form by November 20.", "2026-11-20", "2027-11-20"],
+  ["Submit your expense report by December 1.", "2026-12-01", "2027-12-01"],
+  ["Pay invoice 4471 by November 25.", "2026-11-25", "2027-11-25"],
+  ["Send the form by the end of November.", "2026-11-30", "2027-11-30"],
+];
+
+// A late notice that names a coming day: the earlier payment is late, and this one is not.
+export const LATE_NOTICES = [
+  ["PAST DUE NOTICE: please pay the amount due by February 19.", "2027-02-19"],
+  ["Your account is past due. Please pay $210 by February 22.", "2027-02-22"],
+  ["FINAL NOTICE: your account is overdue, and full payment is due by February 26.", "2027-02-26"],
+  ["Your tuition balance is past due; the minimum payment due February 17 will keep your classes.", "2027-02-17"],
+  ["Your electric bill is now overdue with $84 due by February 15.", "2027-02-15"],
+  ["Your rent is late, and the full amount is due February 12.", "2027-02-12"],
+  ["Your account is past due - payment due March 1 to avoid shutoff.", "2027-03-01"],
+  ["Your phone bill is still unpaid, with the final amount due February 21.", "2027-02-21"],
+  ["(PAST DUE) Your next installment, due March 5, will include a $15 fee.", "2027-03-05"],
+  ["Your health insurance premium is past due. Coverage ends unless we get the payment due by February 28.", "2027-02-28"],
+  ["Your loan is past due and a payment plan starts with $50 due March 15.", "2027-03-15"],
+  ["Overdue: 2 books. Replacement fee due March 10 if not returned.", "2027-03-10"],
+  ["Your fine is unpaid, and the city set a new date: due February 25.", "2027-02-25"],
+  ["Your account has a past due balance of $60, due by March 3.", "2027-03-03"],
+  ["Your invoice is overdue (new total due by February 18).", "2027-02-18"],
+  ["We have not received your deposit due May 1. Please send it soon.", "2027-05-01"],
+  ["Your enrollment fee, due May 15, has not been paid yet.", "2027-05-15"],
+  ["You still have not paid the program fee due April 30.", "2027-04-30"],
+  ["The college has not received your final transcript, due July 1.", "2027-07-01"],
+  ["Our records show your health form, due June 15, has not been received.", "2027-06-15"],
+];
+
+// A reply above an older email: "this email" is the reply, and not the one that is quoted. [text, date]
+export const REPLY_ABOVE_QUOTE = [
+  ["Hi An,\n\nYou can appeal within 14 days of this email.\n\nFrom: Aid Office\nSent: November 30, 2026\n\nYour aid was reviewed.", "2027-02-17"],
+  ["Please upload the form within 5 days of this message.\n\nBegin forwarded message:\nFrom: HR\nDate: December 20, 2026\n\nWelcome to the team.", "2027-02-08"],
+  ["Dear student,\n\nPay within 21 days of this notice.\n\n________________________________\nFrom: Billing\nSent: January 4, 2027\n\nYour bill is ready.", "2027-02-24"],
+  ["Please confirm within 3 days of this email.\n\n> Date: December 1, 2026\n> Your seat is being held.", "2027-02-06"],
+  ["Reply within 7 days of this email.\n\nOn Dec 1, 2026, at 9:00 AM, Registrar wrote:\n> Your file is open.", "2027-02-10"],
+];
+
+// Past words about a day more than six months back leave a note, when they don't settle the year. [text, date, the passed day]
+export const LONG_GONE = [
+  ["Your library book was due back May 20.", "2027-05-20", "2026-05-20"],
+  ["The April 30 deadline has already passed.", "2027-04-30", "2026-04-30"],
+  ["Your visa stamp expired on May 2.", "2027-05-02", "2026-05-02"],
+  ["The July 1 due date has passed.", "2027-07-01", "2026-07-01"],
+  ["Your insurance lapsed on June 30.", "2027-06-30", "2026-06-30"],
+  ["Your form was supposed to be in by May 10.", "2027-05-10", "2026-05-10"],
 ];

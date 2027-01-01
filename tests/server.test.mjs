@@ -9,6 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { LETTERS, EVENTS, UNUSUAL, NOT_YOURS, LABELED, AIMED, UNSEEN } from "./fixtures/deadline-wording.mjs";
 import { DEADLINES, WHOLE_LETTERS } from "./fixtures/fresh-deadlines.mjs";
+import { LATE_NOTICES, REPLY_ABOVE_QUOTE } from "./fixtures/changed-dates.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, "..");
@@ -468,12 +469,20 @@ test("server: a day in a month that the code can't place stays, with the email's
     ["Please pay by early February.", "2027-02-01", "2027-02-01", "by early February"],
     ["Turn in the log by mid-December.", "2026-12-15", "2026-12-15", "by mid-December"],
     ["Your form is due the second Monday of March.", "2027-03-08", "2027-03-08", "the second Monday of March"],
+    ["Tuition is due the last week of February.", "2027-02-26", "2027-02-26", "last week of February"],
+    ["The second Monday of March is the due date.", "2027-03-08", "2027-03-08", "second Monday of March"],
     ["Rent is payable sometime in May.", "2027-05-01", "2027-05-01", "in May"],
     ["Your form is due the second Monday of March.", "2027-06-08"],
     ["You may pay online. Have a good week.", "2027-05-03"],
     ["May we call you?", "2027-05-03"],
+    // A month by itself is no deadline, and a year from now is not this one.
+    ["The March newsletter is out. Please read it.", "2027-03-20"],
+    ["The first week of March was fun. Please read our notes.", "2027-03-04"],
+    ["Please send the form to Mr. May or Ms. June.", "2029-06-08"],
+    ["Classes start in September. Please return your form.", "2031-09-20"],
+    ["Your form is due the second Monday of March.", "2029-03-12"],
   ]) {
-    for (const evidence of ["", text]) {
+    for (const evidence of ["", text, "the second Monday of March"]) {
       const [card] = await agentOn29(text, { date: given, evidence });
       assert.equal(card?.date, date, text);
       if (note) assert.match(card.why, new RegExp(`Check this date: the email counts it as "[^"]*${note}[^"]*"\\.`), text);
@@ -490,7 +499,16 @@ test("server: a time counted from a letter starts on the day of the letter", asy
   }
   const [late] = await agentOn29("Date: November 20, 2026\n\nReply within 30 days of this letter.", "2026-12-20");
   assert.equal(late?.date, "2026-12-20");
-  assert.match(late.why, /This date has passed\./);
+  assert.match(late.why, /This date has passed\.$/);
+  assert.equal(late.why.match(/This date has passed\./g).length, 1, late.why);
+});
+
+test("server: late notices and replies above a quoted email keep the model's date", async () => {
+  for (const [text, date] of [...LATE_NOTICES, ...REPLY_ABOVE_QUOTE]) {
+    reply({ items: [{ title: "Return form", date, category: "academic", severity: "high" }], trace: [] });
+    const r = await (await post("/api/agent", { text, today: "2027-02-03", fresh: true })).json();
+    assert.deepEqual([r.engine, r.items[0]?.date, Boolean(r.items[0]?.passed)], ["qoder", date, false], text);
+  }
 });
 
 // The model's items for one email that has no other deadline in it, read on December 29, 2026.

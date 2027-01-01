@@ -323,4 +323,4 @@ Tests: 235, all passing (`npm test`).
   date of its saved scan.
 - No page scrolls sideways at 390 or 360 px, and the remaining English lines of the Chinese interface are translated.
 
-Tests: 368, all passing (`npm test`).
+Tests: 373, all passing (`npm test`).
