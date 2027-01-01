@@ -1444,13 +1444,116 @@ function asksNothing({ sentence, category, rule, role, date, range, stated, done
   return PROMISES.test(sentence) ? !ASKS.test(sentence) : STATES.test(sentence) && !MAY_ASK.test(sentence);
 }
 
+// "The library opens a new exhibit on March 5" is news and no deadline. Only a sentence that is one of these shapes from its
+// first word to its last counts as news, so an unknown wording stays a deadline. "§" stands for the date.
+const WORD = "(?!(?:and|but|so|or|who|which|when|where|then|while|because(?! of))\\b)[\\w'&.:-]*[\\w'.]";
+const WORDS = (most) => `(?:${WORD} ){0,${most}}?`;
+const THE = "(?:(?:the|an?|our|this year's) )?";
+const NEWS_EVENT =
+  "(?:concerts?|exhibit(?:ion)?s?|festivals?|fairs?|markets?|tours?|parades?|picnics?|potlucks?|barbecues?|bake sales?|blood drives?|carnivals?|galas?|open houses?|fire drills?|sales?|maintenance|fireworks|eclipses?|plays?|musicals?|screenings?|(?:movie|film|trivia|poetry|game|bingo|karaoke|open mic) nights?|(?:art|talent|fashion|light|flower|car|comedy|magic|puppet) shows?)";
+const NEWS_PLACE = "(?:librar(?:y|ies)|museum|aquarium|observatory|planetarium|zoo|theater|(?:ice|skating) rink|bookstore|cafe|bakery|store|shop|restaurant|gallery|bridge|garden|gym|pool|offices?|banks?|campus|school|university|college|cafeteria|dining hall|food court)";
+const HOLIDAY =
+  "(?:lunar new year|new year's (?:day|eve)|presidents'? day|martin luther king(?:,? jr\\.?)? day|memorial day|independence day|labor day|veterans day|thanksgiving|easter|ramadan|eid|diwali|passover|hanukkah|christmas|halloween|valentine's day|mother's day|father's day|earth day|saint patrick's day|groundhog day|juneteenth|cinco de mayo|daylight saving time|spring|summer|autumn|winter|(?:spring|summer|fall|autumn|winter|thanksgiving) (?:break|recess))";
+const NEWS_GIVEN = "(?:refunds?|results|scores|grades|slides|photos|pictures|recordings?|winners?|lineup|menu|newsletter|catalog|highlights)";
+const ON = "(?:(?:on|from) )?§";
+// After the date: a place, an hour or a reason. "April 17 musicians in black" is two lines, and the second one asks.
+const HOUR = "(?:noon|midnight|\\d{1,2}(?::\\d\\d)?(?: ?[ap]\\.?m\\.?)?)";
+const TAIL =
+  `(?: (?:at ${HOUR}|from ${HOUR} to ${HOUR}|this year|(?:because of|for) (?:the )?(?:holidays?|cleaning|repairs?|renovations?|maintenance|inventory|[\\w'.]+(?: [\\w'.]+)? day)|(?:at|in|on|near|outside) (?:the |our )?(?!\\d)${WORD}(?: (?!with\\b)${WORD}){0,2}|downtown|outside)){0,3}[.!]?$`;
+const NEWS = [
+  `${THE}${WORDS(4)}${NEWS_EVENT} (?:(?:of|for|with|at|in|by) ${WORDS(4)})?(?:is|are|will be|returns?|will return|begins?|starts?|opens?|runs?|comes? back|takes? place|will take place|happens?) ${WORDS(5)}${ON}`,
+  `(?:the|an?) ${WORDS(5)}(?:plays?|performs?|sings?|competes?|tours?|speaks?|will (?:play|perform|sing|compete|speak)) ${WORDS(5)}${ON}`,
+  `${THE}${WORDS(4)}${NEWS_PLACE} (?:hosts|shows|screens|celebrates|will (?:host|show|screen|celebrate)) ${WORDS(7)}${ON}`,
+  `${THE}${WORDS(4)}${NEWS_PLACE} (?:has|will have) an? ${WORDS(2)}sale ${ON}`,
+  `${THE}${WORDS(4)}${NEWS_PLACE} (?:(?:re)?opens?|will (?:re)?open) ${WORDS(6)}${ON}`,
+  `${THE}${WORDS(4)}${NEWS_PLACE} (?:is|are|will be) closed ${ON}`,
+  `${THE}${WORDS(4)}\\w+ turns (?:\\w+|\\d+) ${ON}`,
+  `${THE}${WORDS(4)}(?:albums?|books?|catalog|films?|movies?|issue|magazine|newsletter|edition|season|single|results|scores) (?:comes? out|will come out) ${ON}`,
+  `${THE}${WORDS(4)}\\w+ (?:goe?s? on sale|will go on sale|is brightest) ${ON}`,
+  `${THE}${WORDS(4)}${NEWS_EVENT} ${ON} (?:was|were) ${WORDS(4)}${WORD}`,
+  `there (?:is|are|will be) no (?:class(?:es)?|school|meeting|lecture|practice|service) ${WORDS(3)}${ON}`,
+  `there (?:is|are|will be) ${THE}${WORDS(4)}${NEWS_EVENT} ${WORDS(5)}${ON}`,
+  `§ is an? ${WORDS(3)}holiday`,
+  `${HOLIDAY} (?:is|falls|begins?|starts?|runs|arrives) ${ON}`,
+  `(?:my|our|his|her) ${WORDS(2)}(?:birthday|anniversary) is ${ON}`,
+  `we are getting married ${ON}`,
+  `(?:we|${THE}${WORDS(3)}(?:office|team|staff|department|center|committee)) will (?:e-?mail|mail|send|post|publish|announce|share|deposit|issue) (?:(?:the|your|our|all) )?${WORDS(2)}${NEWS_GIVEN} ${WORDS(4)}${ON}`,
+  `(?:(?:the|your|our|all) )?${WORDS(2)}${NEWS_GIVEN} will be (?:posted|announced|published|mailed|sent|deposited|released|shared|issued) ${WORDS(4)}${ON}`,
+].map((shape) => new RegExp(`^${shape}${TAIL}`, "i"));
+// Work, money, a case, or a place the reader has to be: one of these words anywhere in the sentence and it is no news.
+const NO_NEWS =
+  /[$€£¥;?(]|\b(?:\d+ (?:dollars|percent)|students?|residents?|tenants?|members?|parents?|employees?|interns?|applicants?|everyone|everybody|class(?:es)?|house|home|property|career|jobs?|employers?|work(?:shop|ing)?|training|shifts?|rehearsals?|auditions?|recitals?|orientation|booths?|vendors?|volunteer\w*|participa\w*|perform(?:ers|ing)|projects?|essays?|papers?|homework|assignments?|presentations?|thesis|drafts?|reports?|labs?|finals?|finalists|mandatory|compulsory|expected|attend\w*|reserv\w*|limited|credit|points|graded|last(?! year)|only|late|charge\w*|cost\w*|bills?|invoices?|tax(?:es)?|loans?|aid|scholarships?|grants?|forms?|permits?|licen[cs]es?|documents?|status|cpt|opt|sevis|dso|uscis|offers?|lease|claims?|contracts?|votes?|elections?|recall\w*|evacuat\w*|collections?|cancel\w*|postponed|moved|changed|not|unable|never)\b/i;
+// The same for a sentence with no date beside it: "Attendance counts toward the grade."
+const NEAR_ASK =
+  /[？！。$€£]|[\u3040-\u9fff\uac00-\ud7af]|[¿¡]|\b(?:deb(?:e|en|es)|favor|must|needs?|have to|has to|ought|please|kindly|due|deadlines?|requir\w*|mandatory|compulsory|expected|should|shall|owe[ds]?|pay\w*|fees?|submit\w*|regist\w*|sign|rsvp|appl(?:y|ications?)|enroll\w*|attend\w*|grade[ds]?|points|credit|penalt\w*|reserv\w*|confirm\w*|appointments?|interviews?|exams?|hearing|forms?|volunteer\w*|unless|otherwise|or else|action|important|urgent|remember|forget|remind\w*|to-?do|tasks?|checklist|no exceptions|your?|you(?! (?:can|may|might|could|'ll (?:love|like|enjoy)) ))\b/i;
+// An undated sentence beside the news is harmless only when it is known to be: "Musicians wear black" is a request, too.
+const HARMLESS =
+  /^\W*(?:(?:please )?(?:contact|e-?mail|call|write) (?:us|me) (?:with|if you have) (?:any )?questions|thank you(?: for (?:reading|subscribing))?|see you (?:soon|around)|(?:we|i) (?:hope|wish) (?:you|everyone|you all) (?:have |had )?an? (?:\w+ ){1,2}(?:day|week|weekend|month|term|semester|spring|summer|fall|winter|break)|(?:admission|entry|parking) is free|(?:all|everyone|everybody|the public) (?:is|are) welcome|here (?:is|are) (?:the|our|this (?:week|month)'s) (?:news|highlights|updates?)|happy (?:\w+ ){1,2}(?:day|year|holidays))[.!]*$/i;
+const GREETING = /^\W*(?:dear|hi|hello|hey|good (?:morning|afternoon|evening)|best|sincerely|regards|cheers|warmly|(?:kind|best|warm) regards|thanks)\b,?[\w .'-]{0,40}[,!.]?$/i;
+// A title above the news, or the sender's name below it. "This week's duties:" is neither.
+const NEWS_TITLE = /\b(?:news|newsletter|weekly|bulletin|digest|events?|calendar|happenings|highlights|what's (?:on|new|happening)|arts|community)\b/i;
+const SENDER_NAME = /\b(?:team|office|department|library|staff|center|committee|editors?)$/i;
+const isShort = (sentence) => sentence.split(/\s+/).length <= 6 && !/[.!?]$/.test(sentence);
+const A_DATE = new RegExp(
+  `(?:\\b(?:mon|tues|wednes|thurs|fri|satur|sun)day,? )?(?:the )?(?:\\b(?:${MONTH_TOKEN})\\.? \\d{1,2}(?:st|nd|rd|th)?(?:,? \\d{4})?(?![\\d:])|\\b\\d{1,2}(?:st|nd|rd|th)? (?:of )?(?:${MONTH_TOKEN})\\b(?:,? \\d{4})?|\\b\\d{4}-\\d\\d-\\d\\d\\b|\\b\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?\\b)`,
+  "gi",
+);
+
+function isNews(sentence) {
+  const plain = sentence.replace(/\s+/g, " ").replace(/[’‘]/g, "'").trim().replace(/^(?:[-*•·]|\d+[.)]) /, "");
+  const shape = plain.replace(A_DATE, "§").replace(/§ ?(?:to|through|[-–]) ?(?:§|\d{1,2}\b)/, "§")
+    // "On March 5, the library opens a new exhibit."
+    .replace(/^(?:on )?§,? (?!is\b)(.+?)([.!]?)$/i, "$1 on §$2");
+  if (shape.split("§").length !== 2 || !NEWS.some((news) => news.test(shape))) return false;
+  const rest = shape
+    .replace(/^there (?:is|are|will be) no \w+/i, "")
+    .replace(new RegExp(`\\byour (?=${WORDS(2)}${NEWS_GIVEN}\\b)`, "i"), "");
+  return !NO_NEWS.test(rest) && !MAY_ASK.test(rest) && !ORDERS.test(rest);
+}
+
+/** Which sentences only tell news: no request in them, and no undated sentence in or beside their paragraph that may be one. */
+function newsIn(text, sentences, hasDate) {
+  const blocks = [];
+  let from = 0;
+  for (const [at, sentence] of sentences.entries()) {
+    const index = text.indexOf(sentence, from);
+    // A sentence that can't be placed has no known neighbors.
+    if (index < 0) return new Set();
+    if (!blocks.length || /\n\s*\n/.test(text.slice(from, index))) blocks.push([]);
+    blocks.at(-1).push(at);
+    from = index + sentence.length;
+  }
+  const harmless = (at, above) => {
+    const sentence = sentences[at].replace(/[’‘]/g, "'");
+    return HARMLESS.test(sentence) || (!NEAR_ASK.test(sentence) && !ORDERS.test(sentence) && (GREETING.test(sentence) || (isShort(sentence) && (above ? NEWS_TITLE : SENDER_NAME).test(sentence)) || (!above && isShort(sentence) && GREETING.test(sentences[at - 1] || ""))));
+  };
+  const news = new Set();
+  blocks.forEach((block, place) => {
+    const beside = [blocks[place - 1], blocks[place + 1]].filter((other) => other && !other.some(hasDate)).flat();
+    const undated = [...block, ...beside].filter((at) => !hasDate(at));
+    for (const at of block) if (hasDate(at) && isNews(sentences[at]) && undated.every((other) => harmless(other, other < at))) news.add(at);
+  });
+  return news;
+}
+
+/** Marks the cards whose day is named by news alone. Any other sentence with that day keeps them deadlines. */
+export function markMentioned(items, { dated, news }) {
+  const asked = (title) => !GENERIC_TITLES.has(title) && [MAY_ASK, NO_NEWS, ORDERS].some((words) => words.test(title));
+  for (const item of items) {
+    delete item.mentioned;
+    if (!item.date || item.ruleId || item.amount != null || item.passed || asked(item.title)) continue;
+    const naming = dated.flatMap(({ dates }, at) => (dates.some(({ iso, next, passed }) => [iso, next, ...passed].includes(item.date)) ? [at] : []));
+    if (naming.length && naming.every((at) => news.has(at))) item.mentioned = true;
+  }
+}
+
 function buildItem(mention, ctx) {
   let amount = mention.amount;
   if (amount == null && mention.category === "scholarship" && isScholarshipDue(mention.sentence)) {
     amount = ctx.docAmount;
   }
 
-  const only = asksNothing(mention);
+  const only = mention.news || asksNothing(mention);
   const plan = only
     ? { why: "The email mentions this date. No request to you was found in that sentence, so read it yourself.", steps: ["Read the sentence and decide if the day affects you", "Keep the day on your calendar if it does"] }
     : planFor(mention, amount, ctx);
@@ -1940,10 +2043,12 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
         described: describedTitle(sentence, place),
         // The date a relative phrase counts from ("before you leave on Mar 23") is not a deadline itself.
         anchorOnly: anchorDates.has(date),
+        at,
       });
     }
   }
 
+  const news = newsIn(input, sentences, (at) => dated[at].dates.length > 0);
   const end = isoOrNull(programEnd ?? PERSONA.programEnd);
   const trip = isoOrNull(plannedTrip ?? PERSONA.plannedTrip);
   let derived = derivedItems(mentions, end, day);
@@ -1965,7 +2070,7 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
     if (mention.anchorOnly || (mention.role === "travel" && relative.usedTrips.has(mention.date))) continue;
     // "Within 30 days from January 4": January 4 is the start.
     if (soon.starts.some((start) => start.date === mention.date && start.sentence === mention.sentence.replace(/\s+/g, " "))) continue;
-    const item = buildItem(mention, ctx);
+    const item = buildItem({ ...mention, news: news.has(mention.at) }, ctx);
     if (mention.range) item.why += ` ${mention.range}`;
     if (mention.passed) item.passed = true;
     if (mention.role === "offer") offers.add(item);
@@ -2021,10 +2126,14 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
     item.id = `agent-${index + 1}`;
   });
 
+  markMentioned(unique, { dated, news });
+  // The email's own sentence says what the day is. A made-up title would not.
+  for (const item of unique) if (item.mentioned && item.title === "Date in the email") item.title = item.evidence.replace(/\s+/g, " ").trim();
+
   const plan = planTrace(unique, day);
   const trace = [plan.extract, plan.classify, plan.ground, plan.reason, plan.write];
 
-  return { items: unique, trace, replaced: replaced.filter((date) => !mentions.some((mention) => mention.date === date)), ranges, dated, computed, letterDay };
+  return { items: unique, trace, replaced: replaced.filter((date) => !mentions.some((mention) => mention.date === date)), ranges, dated, computed, letterDay, news };
 }
 
 /* ---------- the last check: what every dated card promises, whatever rule chose its date ---------- */
@@ -2191,7 +2300,8 @@ function uniqueRichest(items, keysOf) {
     }
     const previous = kept[hit];
     const [win, lose] = richness(item) > richness(previous) ? [item, previous] : [previous, item];
-    kept[hit] = { ...win, ...(win.amount == null && lose.amount != null ? { amount: lose.amount } : {}), why: withNotes(win.why, lose.why) };
+    const { mentioned, ...rest } = win;
+    kept[hit] = { ...rest, ...(mentioned && lose.mentioned ? { mentioned } : {}), ...(win.amount == null && lose.amount != null ? { amount: lose.amount } : {}), why: withNotes(win.why, lose.why) };
     keys.forEach((key) => slot.set(key, hit));
   }
   return kept;
@@ -2273,8 +2383,10 @@ export function shownItem(found, timeline = []) {
   if (!match) return found;
   const emailWins = match.date === found.date && Boolean(found.why) && !SET_DATE_NOTE.test(found.why) && factsDiffer(found, match);
   const ruleId = match.cites || match.ruleId || found.ruleId;
+  // A day that the timeline already has is a deadline.
+  const { mentioned, ...rest } = found;
   return {
-    ...found,
+    ...rest,
     ...(ruleId ? { ruleId, source: match.source || RULE_BY_ID[ruleId]?.source } : {}),
     title: match.title,
     date: match.date,
@@ -2298,11 +2410,12 @@ export function uniqueShown(found = [], timeline = []) {
   });
 }
 
-/** What a result card's button says: "added" this run, already "on-timeline", "add", or "invalid" (no date). */
+/** What a result card's button says: "added" this run, already "on-timeline", "mentioned" (no deadline), "add", or "invalid" (no date). */
 export function resultStatus(found, index, timeline = [], added = new Set()) {
   if (!isoOrNull(shownItem(found, timeline).date)) return "invalid";
   if (added.has(index)) return "added";
-  return timelineMatch(found, timeline) ? "on-timeline" : "add";
+  if (timelineMatch(found, timeline)) return "on-timeline";
+  return found.mentioned ? "mentioned" : "add";
 }
 
 /** Which results "Add all" adds, in order (each one added joins the timeline), and which were already there. */
@@ -2310,7 +2423,7 @@ export function addAllPlan(results = [], timeline = [], added = new Set()) {
   const list = [...timeline];
   const plan = { add: [], present: [] };
   (Array.isArray(results) ? results : []).forEach((item, index) => {
-    if (added.has(index) || !isoOrNull(item?.date)) return;
+    if (added.has(index) || item?.mentioned || !isoOrNull(item?.date)) return;
     if (list.some((entry) => sameDeadline(item, entry))) {
       plan.present.push(index);
       return;
@@ -2326,7 +2439,7 @@ const isCritical = (item, today) => (today && isoOrNull(item?.date) ? riskOf(ite
 
 /** The trace of an offline run, counted from a final item list, so it never disagrees with the cards. */
 export function planTrace(items = [], today) {
-  const list = Array.isArray(items) ? items : [];
+  const list = (Array.isArray(items) ? items : []).filter((item) => !item?.mentioned);
   const counts = {};
   for (const item of list) counts[item.category || "other"] = (counts[item.category || "other"] || 0) + 1;
   const summary = Object.entries(counts)

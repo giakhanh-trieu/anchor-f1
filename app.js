@@ -565,6 +565,7 @@ function resultSummary(timeline) {
   const counts = { fresh: 0, added: 0, present: 0, undated: 0 };
   state.results.forEach((it, idx) => {
     const st = resultStatus(it, idx, timeline, state.resultAdded);
+    if (st === "mentioned") return;
     counts[st === "added" ? "added" : st === "on-timeline" ? "present" : st === "invalid" ? "undated" : "fresh"] += 1;
   });
   const parts = [];
@@ -580,6 +581,9 @@ function viewInbox() {
   const live = state.engine === "qoder";
   const timeline = allItems();
   const pending = addAllPlan(state.results, timeline, state.resultAdded).add.length > 0;
+  const cards = state.results.map((it, idx) => ({ it, idx, status: resultStatus(it, idx, timeline, state.resultAdded) }));
+  const deadlines = cards.filter((card) => card.status !== "mentioned");
+  const mentioned = cards.filter((card) => card.status === "mentioned");
   const badge = engineBadge();
   const empty0 = !String(state.draft || "").trim();
   return `
@@ -625,26 +629,26 @@ function viewInbox() {
   </div>
   <div class="section-head" id="results-head">
     <div class="results-title">
-      <h2 tabindex="-1">Results ${state.results.length ? `<span class="faint tnum" style="font-weight:500">· ${state.results.length}</span>` : ""}</h2>
+      <h2 tabindex="-1">Results ${deadlines.length ? `<span class="faint tnum" style="font-weight:500">· ${deadlines.length}</span>` : ""}</h2>
       ${state.finished && !state.running ? `${resultSummary(timeline)}${engineBadge({ time: true, extra: "engine-sm" })}` : ""}
     </div>
     ${
-      state.results.length
+      deadlines.length
         ? pending
           ? `<button class="btn btn-sm btn-primary" type="button" data-act="addall">${icon("plus", 14)}Add all to timeline</button>`
-          : state.results.some((it) => isISO(it.date))
+          : deadlines.some(({ it }) => isISO(it.date))
             ? `<button class="btn btn-sm" type="button" disabled>${icon("check", 14)}All on your timeline</button>`
             : ""
         : ""
     }
   </div>
   <p class="muted results-limit">Anchor can miss a deadline, so the letter itself is the authority.</p>
-  ${state.results.some((it) => modelWords(it, shownItem(it, timeline))) ? `<p class="muted results-limit zh-only">Text the model wrote stays in English.</p>` : ""}
+  ${deadlines.some(({ it }) => modelWords(it, shownItem(it, timeline))) ? `<p class="muted results-limit zh-only">Text the model wrote stays in English.</p>` : ""}
   <div class="tl" id="results">
     ${
-      state.results.length
-        ? state.results
-            .map((it, idx) => ({ it, idx, rank: STATUS_RANK[resultStatus(it, idx, timeline, state.resultAdded)] ?? 0, shown: timelineMatch(it, timeline)?.date || it.date || "9999" }))
+      deadlines.length
+        ? deadlines
+            .map(({ it, idx, status }) => ({ it, idx, rank: STATUS_RANK[status] ?? 0, shown: timelineMatch(it, timeline)?.date || it.date || "9999" }))
             .sort((a, b) => a.rank - b.rank || a.shown.localeCompare(b.shown))
             .map(({ it, idx }) => resultCard(it, idx, timeline))
             .join("")
@@ -654,7 +658,26 @@ function viewInbox() {
             ? empty("check", "No deadline found in this text", "Check the letter itself: Anchor can miss a deadline.")
             : empty(missing ? "offline" : "inbox", missing ? "Agent offline" : "No results yet", missing ? "Results appear here once the agent is connected." : "Pick a sample above or paste your own text, then run the agent.")
     }
-  </div>`;
+  </div>
+  ${mentioned.length ? mentionedDates(mentioned) : ""}`;
+}
+
+// Dates the text only mentions ("The exhibit opens March 5"): a short list after the deadlines, each one click from being one.
+function mentionedDates(list) {
+  return `
+  <section class="mentioned" aria-labelledby="mentioned-head">
+    <h3 id="mentioned-head">Also mentioned</h3>
+    <p class="muted">Anchor found no request to you with these dates. Add one if it matters.</p>
+    <ul>
+      ${[...list]
+        .sort((a, b) => a.it.date.localeCompare(b.it.date))
+        .map(({ it, idx }) => {
+          const said = it.evidence || it.title;
+          return `<li><span class="when tnum">${esc(shortDate(it.date))}</span><span class="mentioned-said" data-i18n-skip>${txt(said)}</span><button class="btn btn-sm btn-ghost" type="button" data-add="${idx}" aria-label="Add to timeline: ${esc(said)}">${icon("plus", 14)}Add to timeline</button></li>`;
+        })
+        .join("")}
+    </ul>
+  </section>`;
 }
 
 // Run and Clear do nothing on an empty box, so they are disabled until there is text.
@@ -1460,8 +1483,10 @@ function exportICS() {
 }
 
 function addResult(idx, quiet = false) {
-  const it = state.results[idx];
-  if (!it || state.resultAdded.has(idx) || !isISO(it.date)) return false;
+  const found = state.results[idx];
+  if (!found || state.resultAdded.has(idx) || !isISO(found.date)) return false;
+  // The reader says it matters, so from here on it is a deadline like any other.
+  const { mentioned, ...it } = found;
   const existing = allItems();
   // Not marked as added: the card keeps saying it was already on the timeline.
   if (existing.some((e) => sameDeadline(it, e))) {
@@ -1474,6 +1499,7 @@ function addResult(idx, quiet = false) {
   state.added.push(saved);
   state.fresh.add(id);
   state.resultAdded.add(idx);
+  state.results[idx] = it;
   store.set("added", state.added);
   if (!quiet) toast(`Added “${humanDates(it.title)}” to your timeline.`, "ok", VIEW_FRESH);
   return true;
@@ -1568,7 +1594,7 @@ async function runAgent() {
             TODAY,
           );
     state.trace = state.trace.map((t, i) => ({ ...t, detail: details[i] }));
-    toast(foundText(state.results));
+    toast(foundText(state.results.filter((it, idx) => resultStatus(it, idx, timeline) !== "mentioned")));
   } catch (err) {
     console.warn("Agent run failed", err);
     state.trace = state.trace.map((t) => (t.status === "running" ? { ...t, status: "idle", detail: "Stopped" } : t));
