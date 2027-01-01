@@ -297,6 +297,10 @@ Tests: 235, all passing (`npm test`).
   ("applications are accepted February 8-12"). "Due Feb 12 - 20 points" is February 12.
 - A day that has just passed is no longer shown a year ahead. Dates cut inside their numbers, dates with a time stamp and
   mail quoted with "|" are read.
+- Two duties in neighboring sentences are two cards: "Don't forget your rent on February 12. The party is March 5." A
+  change that is wrong, taken back or for somebody else keeps the first date, and "Judge Lin continued the hearing from
+  March 9 to April 13" counts as done.
+- "The next deadline is January 25" is next year's. A card that is valid until a day shows that day.
 - A day that asks nothing of the reader has a card that says so.
 
 **Cards, pages and wording.**
@@ -308,4 +312,4 @@ Tests: 235, all passing (`npm test`).
   date of its saved scan.
 - No page scrolls sideways at 390 or 360 px, and the remaining English lines of the Chinese interface are translated.
 
-Tests: 345, all passing (`npm test`).
+Tests: 351, all passing (`npm test`).

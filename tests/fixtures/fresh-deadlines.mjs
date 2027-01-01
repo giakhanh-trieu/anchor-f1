@@ -211,7 +211,7 @@ December 30) is now January 30, 2027. Pay $48 or write to
 the board within 21 days of this letter.`, "2027-01-19 2027-01-30"],
   [`Reminder: withdraw from a class by January 29 for a full refund; from January 30 to February 12, 2027 you get 50%.
 Your I-20 was last signed on March 3, 2026.
-Spring break is March 22-26, 2027.`, "2027-01-29 2027-01-30 2027-03-03 2027-03-22"],
+Spring break is March 22-26, 2027.`, "2027-01-29 2027-02-12 2027-03-03 2027-03-22"],
   ["Estimada Mei:\n\nLa fecha límite para su solicitud de vivienda se\nextendió del 8 de enero al 22 de enero de\n2027. Entregue el depósito a más tardar el 29 de enero.", "2027-01-22 2027-01-29"],
   ["同学您好：\n\n住宿申请时间为2027年1月\n11日至1月22日。押金须在1月29日前\n缴纳。原定1月5日的说明会改到1月12日。", "2027-01-12 2027-01-22 2027-01-29"],
   [`Dear Mei Lin,
@@ -227,7 +227,7 @@ Your application was received on December 14, 2026. USCIS may ask for more
 evidence; if so, you will have 30 days to answer. Tell us about any new
 address within 10 days of moving.
 
-Your EAD card is valid from June 1, 2027 to May 31, 2028.`, "2027-01-28 2027-06-01 undated"],
+Your EAD card is valid from June 1, 2027 to May 31, 2028.`, "2027-01-28 2028-05-31 undated"],
   [`Hi,
 
 The team dinner moved from Thursday, January 7 to Friday,
@@ -250,7 +250,7 @@ February 3, 2027. The last day to drop stays February
 12, 2027.`, "2027-02-03 2027-02-12"],
   [`| Task | Due |
 | Loan counseling | January 8, 2027 |
-| Entrance survey | January 11 - January 15, 2027 |`, "2027-01-08 2027-01-11"],
+| Entrance survey | January 11 - January 15, 2027 |`, "2027-01-08 2027-01-15"],
   [`Kính gửi sinh viên,
 
 Hạn nộp đơn được dời từ ngày 8 tháng 1 đến ngày 20 tháng

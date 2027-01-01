@@ -409,6 +409,19 @@ test("server: a change that isn't done keeps the first date, and a finished one 
   }
 });
 
+test("server: a deadline beside another dated sentence keeps its own day", async () => {
+  for (const [text, given, shown] of [
+    ["Don't forget your rent on February 12. The party is March 5.", "2027-02-12", "2027-02-12"],
+    ["Part A is due February 12 while part B is now due March 5.", "2027-02-12", "2027-02-12"],
+    ["The website wrongly says the February 18 deadline was extended to February 25.", "2027-02-25", "2027-02-18"],
+    ["Judge Lin continued the hearing from March 9 to April 13, 2027.", "2027-03-09", "2027-04-13"],
+  ]) {
+    const items = await agentOn29(text, given);
+    assert.deepEqual(items.map((item) => item.date), [shown], text);
+    assert.equal(/replaces "/.test(items[0].why || ""), shown === "2027-04-13", text);
+  }
+});
+
 // The model's items for one email that has no other deadline in it, read on December 29, 2026.
 const agentOn29 = async (text, ...dates) => {
   const item = { category: "academic", severity: "high" };

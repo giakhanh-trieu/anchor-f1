@@ -5,6 +5,7 @@ import { SAMPLES } from "../web/data/persona.js";
 import { addAllPlan, extractOffline, resultStatus, retraceForShown, sameDeadline, uniqueShown } from "../web/engine/extract.js";
 import { LETTERS, EVENTS, UNUSUAL, NOT_YOURS, LABELED, AIMED, UNSEEN } from "./fixtures/deadline-wording.mjs";
 import { EXPLAINS, TOPICS } from "./fixtures/card-topics.mjs";
+import { DONE_CHANGES, FIRST_OR_LAST, NEXT_ROUND, NOT_FOR_YOU, ONLY_OFFERED, TWO_DUTIES } from "./fixtures/changed-dates.mjs";
 import { DEADLINES, NO_DEADLINE, WHOLE_LETTERS } from "./fixtures/fresh-deadlines.mjs";
 import { NO_KEYWORD, NOT_THE_RULE, SENTENCES, TRUE_RULE } from "./fixtures/fresh-topics.mjs";
 
@@ -804,6 +805,52 @@ test("a class ring, a moved motion and an intern who painted bring no F-1 rule",
     assert.deepEqual(cardsOnFeb3(text).map((item) => item.ruleId), [undefined], text);
   for (const [text, rule] of [["Drop the class by February 12.", "full-time"], ["As an intern, you need CPT by March 1.", "cpt-auth"]]) assert.equal(cardsOnFeb3(text)[0].ruleId, rule, text);
   assert.match(cardsOnFeb3("Page 3 of the DS-2019 needs a fresh travel validation by March 10.")[0].why, /^Without a valid travel signature/);
+});
+
+test("two duties with their own dates are two cards, in one sentence or in neighbors", () => {
+  for (const [text, dates] of TWO_DUTIES) {
+    const items = cardsOnFeb3(text).filter((item) => item.date);
+    assert.deepEqual(items.map((item) => item.date).sort().join(" "), dates, text);
+    assert.ok(items.every((item) => !/replaces "|Check this date: the email gives/.test(item.why)), text);
+  }
+});
+
+test("a change that is wrong, taken back or for somebody else, or only offered, keeps the first date", () => {
+  for (const [text, date, other] of [...NOT_FOR_YOU, ...ONLY_OFFERED]) {
+    const items = cardsOnFeb3(text).filter((item) => item.date);
+    assert.deepEqual(items.map((item) => item.date), [date], text);
+    assert.ok(items[0].why.endsWith("this is the earlier one.") && items[0].why.includes(`"${other}"`), `${text} ${items[0].why}`);
+  }
+});
+
+test("a change told as done counts whoever made it, and the card quotes the old date", () => {
+  for (const [text, date, old] of DONE_CHANGES) {
+    const items = cardsOnFeb3(text).filter((item) => item.date);
+    assert.deepEqual(items.map((item) => item.date), [date], text);
+    assert.ok(items[0].why.endsWith(`The email says this date replaces "${old}".`), `${text} ${items[0].why}`);
+  }
+  const two = cardsOnFeb3("Two changes: the quiz moves from February 9 to February 11, and the essay moves from February 19 to February 23.");
+  assert.deepEqual(two.map((item) => item.date), ["2027-02-11", "2027-02-23"]);
+  const half = cardsOnFeb3("The first payment moved from February 15 to February 22, and you may ask to move the second from March 15 to March 22.");
+  assert.deepEqual(half.map((item) => item.date), ["2027-02-22", "2027-03-15"]);
+});
+
+test("the next round of a deadline is next year's, and a missed one is still shown as passed", () => {
+  for (const [text, dates] of NEXT_ROUND) {
+    const items = cardsOnFeb3(text).filter((item) => item.date);
+    assert.equal(items.map((item) => item.date).sort().join(" "), dates, text);
+    assert.ok(items.every((item) => !/has passed/.test(item.why)), text);
+  }
+  for (const text of ["Next steps: send your transcript by January 20.", "For spring 2027 admission, apply by January 15.", "Next up: the January 28 minutes are attached.", "Your next payment was due by January 15.", "Pay the invoice by January 15; the next one comes in March."])
+    assert.ok(cardsOnFeb3(text).every((item) => !item.date || item.date < "2027-02-03"), text);
+});
+
+test("a range with something to attend shows its first day, and a validity or a due column its last", () => {
+  for (const [text, date, end] of FIRST_OR_LAST) {
+    const items = cardsOnFeb3(text).filter((item) => item.date);
+    assert.deepEqual(items.map((item) => item.date), [date], text);
+    assert.ok(items[0].why.includes(`this is its ${end} day.`), `${text} ${items[0].why}`);
+  }
 });
 
 test("a date by which the I-20 must be signed is the deadline, not the day it was signed", () => {
