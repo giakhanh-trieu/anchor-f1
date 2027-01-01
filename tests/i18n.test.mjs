@@ -134,7 +134,8 @@ test("i18n: explanations, steps, app-written titles and the trace of every sampl
       // "Complete Form I-9" and "Send your CPT letter by Jan 8" are the email's own task.
       item.steps.filter((step) => !text.includes(step) && !/ by \d{4}-/.test(step)).forEach(check);
       // A title that names the award or repeats the email's words stays as written.
-      const ownWords = item.title.toLowerCase().split(" ").every((word) => text.toLowerCase().includes(word) || word === "due");
+      // "The locker must be emptied" becomes "Empty locker": its verb is the email's own, in another form.
+      const ownWords = item.title.toLowerCase().split(" ").every((word, i) => text.toLowerCase().includes(word) || word === "due" || (i === 0 && text.toLowerCase().includes(word.replace(/y$/, "ied"))));
       if (!ownWords && !/ (?:scholarship (?:due|deadline)|finalist interviews)$/.test(item.title)) check(item.title);
     }
   }

@@ -66,17 +66,6 @@ function watchOnBoot() {
   for (const f of snapshotItems()) if (f?.title && !list.some((w) => sameUpdate(w, f))) list.push(f);
   return list;
 }
-// After "Scan now", an update already on screen takes the snapshot's fields (Object.assign in app.js scan()).
-function watchAfterScan() {
-  const list = watchOnBoot();
-  for (const f of snapshotItems()) {
-    if (!f || !f.title) continue;
-    const dup = list.find((w) => sameUpdate(w, f));
-    if (dup) Object.assign(dup, f);
-    else list.push(f);
-  }
-  return list;
-}
 const scored = (list) => list.map((w) => ({ ...w, ...scoreUpdate(w, baseProfile(), TODAY) })).sort((a, b) => b.relevance - a.relevance);
 const watchKey = (w) => String(w.id || w.url || w.title).slice(0, 120);
 
@@ -123,13 +112,6 @@ export function demoRequests() {
   out.push({ feature: "Money", label: "Review with Qoder", path: "api/money", body: { today: TODAY, items: moneyItems(allItems(), TODAY) } });
   out.push({ feature: "Watcher", label: "Morning brief", path: "api/ai/brief", body: briefBody(watchOnBoot()) });
   for (const w of scored(watchOnBoot())) out.push({ feature: "Watcher", label: `Explain: ${watchKey(w)}`, path: "api/ai/watch-explain", body: watchExplainBody(w) });
-  // "Scan now" merges the snapshot into the opt-fees card, which changes its body and the brief's update list.
-  const seen = new Set(out.map((r) => JSON.stringify([r.path, r.body])));
-  const afterScan = [
-    { feature: "Watcher", label: "Morning brief (after Scan now)", path: "api/ai/brief", body: briefBody(watchAfterScan()) },
-    ...scored(watchAfterScan()).map((w) => ({ feature: "Watcher", label: `Explain: ${watchKey(w)} (after Scan now)`, path: "api/ai/watch-explain", body: watchExplainBody(w) })),
-  ];
-  for (const r of afterScan) if (!seen.has(JSON.stringify([r.path, r.body]))) out.push(r);
   out.push({ feature: "Travel check", label: "Polish DSO email", path: "api/ai/dso-email", body: dsoEmailBody() });
   return out;
 }

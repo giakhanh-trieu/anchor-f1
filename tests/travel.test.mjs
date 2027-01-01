@@ -185,6 +185,18 @@ test("missing or reversed trip dates return an error instead of a verdict", () =
   assert.match(reversed.error, /before your departure/);
 });
 
+test("a trip that is over, or whose year is mistyped, is not checked", () => {
+  const over = run(docs(), { destination: "Taiwan", depart: "2025-01-05", return: "2025-01-20" });
+  assert.match(over.error, /already over/);
+  for (const [depart, back] of [["2026-12-19", "9999-01-12"], ["9999-01-01", "9999-01-12"], ["2025-01-05", "2027-01-12"]]) {
+    const r = run(docs(), { destination: "Taiwan", depart, return: back });
+    assert.match(r.error, /Check the years/, `${depart} to ${back}`);
+    assert.deepEqual(r.checks, []);
+  }
+  // Away right now, and back later: still checked.
+  assert.equal(run(docs(), { destination: "Taiwan", depart: "2026-12-01", return: "2027-01-05" }).error, null);
+});
+
 test("missing document dates warn instead of throwing", () => {
   const r = run({ trip: DOCUMENTS.trip });
   assert.equal(r.error, null);

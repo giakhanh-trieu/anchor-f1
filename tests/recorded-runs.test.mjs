@@ -123,14 +123,14 @@ test("replay: Ask, Money and AI tasks replay their demo requests through the sam
 test("replay: the label shows the real recorded time and Pacific date, in English and Chinese", async () => {
   // 03:12 UTC on Dec 9 is the evening of Dec 8 in California, where the run happened.
   const label = recordedLabel({ at: "2026-12-09T03:12:00.000Z", ms: 31_400 }, "MiniMax-M4");
-  assert.equal(label, "Recorded live run · Qoder MiniMax-M4 · 31 s · Dec 8");
-  assert.equal(recordedLabel({ at: "2026-12-08T20:00:00.000Z", ms: 200 }), "Recorded live run · Qoder MiniMax-M4 · 1 s · Dec 8");
-  assert.equal(translate(label), "录制的在线运行 · Qoder MiniMax-M4 · 31 秒 · 12月8日");
-  assert.equal(translate("Samples replay recorded live runs · Typed text runs in your browser"), "示例回放录制的在线运行 · 你输入的内容在浏览器中运行");
+  assert.equal(label, "Recorded run · Qoder MiniMax-M4 · 31 s · Dec 8");
+  assert.equal(recordedLabel({ at: "2026-12-08T20:00:00.000Z", ms: 200 }), "Recorded run · Qoder MiniMax-M4 · 1 s · Dec 8");
+  assert.equal(translate(label), "录制的运行 · Qoder MiniMax-M4 · 31 秒 · 12月8日");
+  assert.equal(translate("Samples replay recorded runs · Typed text runs in your browser"), "示例回放录制的运行 · 你输入的内容在浏览器中运行");
   // Next to "Results · N" the label also gives the clock time, in Pacific time.
   const timed = recordedLabel({ at: "2026-12-08T11:14:00.000Z", ms: 63_452 }, "MiniMax-M4", { time: true });
-  assert.equal(timed, "Recorded live run · Qoder MiniMax-M4 · 63 s · Dec 8, 3:14 AM");
-  assert.equal(translate(timed), "录制的在线运行 · Qoder MiniMax-M4 · 63 秒 · 12月8日 上午3:14");
+  assert.equal(timed, "Recorded run · Qoder MiniMax-M4 · 63 s · Dec 8, 3:14 AM");
+  assert.equal(translate(timed), "录制的运行 · Qoder MiniMax-M4 · 63 秒 · 12月8日 上午3:14");
   const summary = await recordedSummary();
   assert.equal(summary.count, Object.keys(RECORDED_RUNS).length);
   assert.ok(summary.avgMs > 0);

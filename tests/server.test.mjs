@@ -394,6 +394,21 @@ test("server: a date that the email takes back is dropped, and the new one stays
   assert.deepEqual((await agentOn29(both, "2027-01-06", "2027-01-20")).map((item) => item.date), ["2027-01-06", "2027-01-20"]);
 });
 
+test("server: a change that isn't done keeps the first date, and a finished one names the old date", async () => {
+  for (const [text, given, shown, note] of [
+    ["The April 15 filing deadline can be extended to October 15 with Form 4868.", "2027-04-15", "2027-04-15", /gives "April 15" and "October 15"; this is the earlier one/],
+    ["The April 15 filing deadline can be extended to October 15 with Form 4868.", "2027-10-15", "2027-04-15", /gives "April 15" and "October 15"; this is the earlier one/],
+    ["You are summoned for jury service from March 8 to March 12, 2027.", "2027-03-08", "2027-03-08", /this is its first day/],
+    ["Problem Set 2 due Feb 12 - 20 points", "2027-02-12", "2027-02-12", /^(?!.*The email gives)/],
+    ["The due date is now January 27 instead of January 13.", "2027-01-13", "2027-01-27", /says this date replaces "January 13"/],
+    ["The due date is now January 27 instead of January 13.", "2027-01-27", "2027-01-27", /says this date replaces "January 13"/],
+  ]) {
+    const items = await agentOn29(text, given);
+    assert.deepEqual(items.map((item) => item.date), [shown], text);
+    assert.match(items[0].why || "", note, text);
+  }
+});
+
 // The model's items for one email that has no other deadline in it, read on December 29, 2026.
 const agentOn29 = async (text, ...dates) => {
   const item = { category: "academic", severity: "high" };
@@ -802,6 +817,21 @@ test("server: fresh=true makes the agent call the model again instead of its cac
   const n = calls();
   await post("/api/agent", { ...body, fresh: true });
   assert.equal(calls(), n + 1, "fresh skipped the cache");
+});
+
+test("server: a date the rule engine moves brings the rule engine's explanation and steps, not the model's", async () => {
+  reply({
+    items: [{ title: "No new signature before the trip", date: "2026-12-30", category: "immigration", severity: "medium", ruleId: "sevis-address", why: "Nothing is needed here.", steps: ["No action."] }],
+    trace: [],
+  });
+  const text = "Our records show you moved to a new apartment on December 2. Please report your new address to your DSO.";
+  const r = await (await post("/api/agent", { text, today: "2026-12-08", fresh: true })).json();
+  assert.equal(r.engine, "qoder");
+  const [item] = r.items;
+  assert.equal(item.date, "2026-12-12", JSON.stringify(r.items));
+  assert.match(item.why, /Rule engine set the date to 2026-12-12 \(model said 2026-12-30\)/);
+  assert.doesNotMatch(`${item.why} ${item.steps.join(" ")}`, /Nothing is needed|No action/);
+  assert.ok(item.steps.length);
 });
 
 // Runs last: a real CLI failure keeps the server offline until the next health probe (5 minutes).

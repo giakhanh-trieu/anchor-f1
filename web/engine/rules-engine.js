@@ -123,6 +123,11 @@ export function deriveDeadlines(p, today = todayISO()) {
         const ask = addDays(p.plannedTrip, -14);
         item.date = ask > today ? ask : today;
         if (ask <= today) item.why += ` DSOs take 5-10 business days, and that lead time ended ${ask}, so ask your DSO today.`;
+        item.steps = [
+          ask > today ? "Ask your DSO for a new travel signature by this date" : "Ask your DSO for a new travel signature today",
+          "Bring your I-20 and your travel dates",
+          "Carry the signed I-20 when you re-enter the U.S.",
+        ];
         item.title = "Get a new I-20 travel signature before your trip";
       }
     }
@@ -138,7 +143,6 @@ export function deriveDeadlines(p, today = todayISO()) {
         id: "rule-internship-opt",
         title: "Your internship starts after graduation: file for OPT, not CPT",
         date: open > today ? open : today,
-        severity: "high",
         why: `Your internship starts ${p.internshipStart}, after your program ends ${p.programEnd}. CPT only covers work while you're enrolled, so this job needs post-completion OPT. File when the window opens on ${open} so the EAD card can arrive before your start date.`,
         steps: ["Ask your DSO to recommend OPT in SEVIS", "File Form I-765 within 30 days of the recommendation", "Don't start work until the EAD card arrives and its start date has passed"],
       }),
@@ -192,6 +196,8 @@ export function deriveDeadlines(p, today = todayISO()) {
       id: "rule-8843",
       title: noWages ? `Form 8843 (tax year ${taxYear})` : `Form 8843 + 1040-NR (tax year ${taxYear})`,
       date: due,
+      // With wages the 1040-NR sets the date, so the card cites that rule.
+      ...(p.hasUSWages ? { cites: "1040nr", source: RULE_BY_ID["1040nr"].source } : {}),
       why: p.hasUSWages
         ? "You had U.S. wages, so file 1040-NR with Form 8843 attached by April 15."
         : noWages
@@ -206,28 +212,33 @@ export function deriveDeadlines(p, today = todayISO()) {
   return out;
 }
 
-/** Status Shield: 100 minus penalties for open critical/high items that are close or overdue. */
-// Risks compound instead of simply adding up: each open risk removes its share of what is left,
-// so four urgent items read as "at risk" (about 40), not as zero.
+// Points each open risk takes off, by how soon it is due: [overdue, within 7 days, 21 days, 60 days].
+const PENALTY = { critical: [30, 15, 10, 6], high: [15, 10, 6, 4], medium: [6, 4, 2, 1] };
+const penaltyOf = (item, today) => {
+  const days = daysBetween(today, item.date);
+  const step = days < 0 ? 0 : days <= 7 ? 1 : days <= 21 ? 2 : days <= 60 ? 3 : -1;
+  return step < 0 ? 0 : (PENALTY[item.severity] || PENALTY.medium)[step];
+};
+
+/**
+ * Status Shield: 100 minus the penalty of every open deadline that can change F-1 status, each listed in `reasons`, so
+ * the list always adds up to the score and closing one gives back what it shows. A loan or a scholarship essay is a
+ * real deadline, but no status risk, so it doesn't count. The score stops at zero.
+ */
 export function statusShield(items, today = todayISO()) {
   let score = 100;
   const reasons = [];
-  for (const it of items) {
-    if (it.done) continue;
-    const d = daysBetween(today, it.date);
-    const weight = it.severity === "critical" ? 1 : it.severity === "high" ? 0.5 : 0.2;
-    let pen = 0;
-    if (d < 0) pen = 30;
-    else if (d <= 7) pen = 18;
-    else if (d <= 21) pen = 8;
-    else if (d <= 60) pen = 3;
-    pen *= weight;
-    const before = score;
-    score *= 1 - pen / 100;
-    if (pen >= 4) reasons.push({ id: it.id, title: it.title, penalty: Math.round(before - score) });
+  const risks = items
+    .filter((it) => !it.done && (it.ruleId || it.category === "immigration"))
+    .map((it) => ({ id: it.id, title: it.title, penalty: penaltyOf(it, today) }))
+    .sort((a, b) => b.penalty - a.penalty);
+  for (const risk of risks) {
+    const penalty = Math.min(risk.penalty, score);
+    if (!penalty) continue;
+    score -= penalty;
+    reasons.push({ ...risk, penalty });
   }
-  reasons.sort((a, b) => b.penalty - a.penalty);
-  return { score: Math.max(0, Math.round(score)), reasons: reasons.slice(0, 4) };
+  return { score, reasons };
 }
 
 export function riskOf(item, today = todayISO()) {

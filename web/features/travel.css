@@ -366,6 +366,8 @@
   min-width: 0;
 }
 .tc-src-label a {
+  display: inline-block;
+  padding-block: 4px;
   color: var(--accent-text);
   text-decoration: underline;
   text-underline-offset: 2px;

@@ -198,7 +198,7 @@
   font-weight: 600;
 }
 
-/* Days from the neighboring months stay readable but step back. */
+/* Days from the neighboring months step back by color alone, so their text keeps its contrast. */
 .cal-cell.is-out {
   background: var(--bg);
 }
@@ -206,12 +206,12 @@
   background: var(--panel-2);
 }
 .cal-cell.is-out .cal-num,
-.cal-cell.is-out .cal-evs,
-.cal-cell.is-out .cal-dots {
-  opacity: 0.5;
-}
-.cal-cell.is-out .cal-num {
+.cal-cell.is-out .cal-ev {
   color: var(--faint);
+  font-weight: 400;
+}
+.cal-cell.is-out .cal-dot {
+  opacity: 0.5;
 }
 
 /* Today: a navy ring around the date. Selected: a quiet fill plus a filled date. */

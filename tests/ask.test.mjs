@@ -176,3 +176,15 @@ test("offline: the winter-break trip question still leads with the travel verdic
   const lead = tripLead(question, ask(question), { documents: DOCUMENTS, today: TODAY, persona: PERSONA });
   assert.match(lead, /^Not yet: your trip to Taiwan fails \d re-entry checks?/);
 });
+
+test("offline: a question about permission to work off campus starts with the answer the rule gives", () => {
+  for (const question of ["Can I work off campus during my first year?", "Can I freelance online?", "Am I allowed to start a business?", "第一年可以在校外打工吗？"]) {
+    const result = ask(question);
+    assert.deepEqual(result.citations, ["unauthorized-work"], question);
+    assert.match(result.answer, /^Not without work authorization first\. .*Ask your DSO before you start any work off campus\./, question);
+  }
+  // Selling a bike or taking a class is not a request to work, and "what counts" asks for no yes or no.
+  for (const question of ["Can I take business classes?", "Can I sell my old bike?", "What counts as off-campus work?", "How many hours can I work on campus?"]) {
+    assert.doesNotMatch(ask(question).answer, /^Not without/, question);
+  }
+});

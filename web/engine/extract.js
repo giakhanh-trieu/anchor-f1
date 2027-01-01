@@ -26,51 +26,166 @@ const EITHER_WAY = /\b(since|as of|effective|last|previous|moving|moves|move)\b/
 // A deadline word right before the date ("by", "due", "before") always means the next occurrence.
 const DEADLINE_CUE = /\b(?:by|before|due(?: on| by)?|until|no later than|deadline(?: is)?)\s*(?:on\s*)?$/i;
 const NEAR_PAST_DAYS = 183;
+// A day of the last two months is that day, and not the one a year ahead.
+const JUST_PASSED_DAYS = 62;
 // "The old forms were due November 20": the date was the deadline and is not pushed on to next year.
 const WAS_DUE = /\b(?:was|were)(?: (?:originally|previously|first|initially))?(?: (?:due|set|scheduled|planned))?(?: (?:for|on|by|before))? $|\b(?:originally|previously) (?:(?:due|set|scheduled|planned) )?(?:(?:for|on|by) )?$/i;
 
 // "24 hours for the week of December 7", "timesheets for December 16-31 are due January 4": the time something covers.
 const COVERS = /\b(?:for|covering) (?:the )?(?:(?:week|month|pay period) (?:of|beginning|starting|ending) )?$/i;
-const COVERED_DAYS = 60;
 
 /* ---------- a date that another one replaces, and dates that form a range ---------- */
 
+// A date shown too early costs the reader nothing, and one shown too late costs the deadline. So the later of two dates
+// counts only when the sentence says so: the change is done, or the days are a time to act in. In every other case the
+// card has the earlier date, and its note quotes both.
+
 const WEEKDAY_BEFORE = "(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day,? )?(?:the )?";
-const CHANGED = "(?:moved|extended|rescheduled|changed|pushed|postponed|delayed|shifted|brought forward|cambi(?:[oó]|a|ado|ada)|extendi(?:[oó]|do|da)|aplaz[oó]|pospuso|movi[oó]|reprogram[oó])";
-const CHANGED_CJK = "dời|gia hạn|hoãn|chuyển|改|延|推迟|顺延";
-const CHANGES = new RegExp(`\\b(?:${CHANGED})|${CHANGED_CJK}`, "iu");
+const CHANGED = "(?:moved|extended|re-?scheduled|changed|pushed|postponed|delayed|shifted|switched|deferred|adjourned|continued|advanced|brought forward)";
+const CHANGED_ES = "(?:cambi(?:[oó]|a|ado|ada)|extendi(?:[oó]|do|da)|extiende|ampl(?:i[oó]|ía|iado|iada)|aplaz(?:[oó]|a|ado|ada)|pospuso|movi[oó]|reprogram(?:[oó]|a|ado|ada))";
+const CHANGED_CJK = "dời|gia hạn|hoãn|chuyển|lùi|改|延|推迟|顺延";
+// The same verbs in any form: "can be extended", "to move", "an extension".
+const CHANGE = `(?:\\b(?:mov(?:e[sd]?|ing)|exten(?:d(?:s|ed|ing)?|sions?)|re-?schedul\\w*|chang(?:e[sd]?|ing)|push(?:e[sd]|ing)?|postpon\\w*|delay(?:s|ed|ing)?|shift(?:s|ed|ing)?|switch(?:e[sd]|ing)?|defer\\w*|adjourn\\w*|continued|advanced|br(?:ing(?:ing)?|ought) forward|${CHANGED_ES})|${CHANGED_CJK})`;
 const FROM_OLD = new RegExp(`(?:\\bfrom|\\bdel?|\\bdesde|(?:^|\\s)từ(?: ngày)?|[从由自]) ?${WEEKDAY_BEFORE}$`, "iu");
-const TO_NEW = /(?:\b(?:to|until|till|al?|hasta)|(?:^|\s)(?:sang|đến|thành)|[至到为])(?: (?:the|el|ngày|\w+day,?))*\s?$/iu;
-const MOVED_TO = new RegExp(`^(?!.*(?:\\b(?:and|but|y)\\b|[,;，；])).{0,60}(?:\\b(?:${CHANGED})|${CHANGED_CJK})`, "iu");
-const NOT_THIS = new RegExp(
-  `(?:\\b(?:instead of|rather than|in place of|no longer(?: due)?(?: on| by)?|not(?: on)?|replac(?:es|ing)|supersed(?:es|ing)|en (?:lugar|vez) de(?:l)?)|thay vì(?: ngày)?|而(?:不是|非)|不是) ?${WEEKDAY_BEFORE}$` +
-    "|\\b(?:earlier|old|original|previous|prior|former) (?:\\w+ )?(?:date|deadline|time)(?: of|,| was| is|:| \\(| on)* ?$",
+const TO_NEW = /(?:\b(?:to|until|till|through|al?|hasta)|(?:^|\s)(?:sang|đến|thành)|[至到为])(?: (?:the|el|ngày|\w+day,?))*\s?$/iu;
+// "Moved from", "extended the deadline from", but not "the rescheduled exams run from" or "was moved and is held from".
+const CHANGE_BEFORE = new RegExp(`${CHANGE}(?:(?!\\b(?:and|but|runs?|held|is|are|will)\\b)[^;,，；]){0,60}$`, "iu");
+const CHANGE_IN_GAP = new RegExp(`^(?!.*(?:\\b(?:and|but|y)\\b|[,;，；])).{0,60}${CHANGE}`, "iu");
+const CHANGE_OF = new RegExp(`${CHANGE}(?: (?:the|our|your|his|her|their|this|that|\\w+day,?))* $`, "iu");
+const ITS_NAME = /^ (?:[\w'’-]+ ){0,4}to (?:the |\w+day,? )*$/i;
+const ALREADY = "(?: (?:now|also|just|since|already|recently|officially|all))*";
+// A finished change has a past form with its subject or "has been": "we moved", "was extended", "the deadline moved".
+const DONE = new RegExp(
+  `\\b(?:(?:has|have|had|was|were)${ALREADY}(?: been)?${ALREADY}|(?:we|i|they|he|she|(?:the|our|your)(?: [\\w'’-]+){1,3}?)(?:['’]ve| have| has)?${ALREADY}|deadlines?|dates?|hearing|appointment|interview|exam|closing|meeting|visit|review|inspection|session|event|payment|class) ${CHANGED}\\b` +
+    `|\\b(?:granted|gave|given|approved)\\b[^;,]*\\bextension\\b|\\b${CHANGED_ES}|${CHANGED_CJK}`,
   "iu",
 );
+// A condition, a wish, a choice or a refusal: the change isn't a fact, whatever its verb looks like.
+const NOT_DONE = new RegExp(
+  "\\b(?:can|could|might|would|should|if|unless|whether|upon|once|when|only|pending|subject to|under review|ask\\w*|request\\w*|options?|eligible|able|propos\\w*|consider\\w*|not|never|no(?! longer| later)|false|mistaken?|rumou?rs?|den(?:y|ied)|refus\\w*|declin\\w*|reject\\w*)\\b" +
+    "|n['’]t\\b|\\b(?:have|need|want|get|like|wish) (?:the|your|their|it|an?)\\b|\\bfor (?:an? )?\\$|\\b(?:si|no(?! longer| later)|puede|podr[ií]a|salvo)\\b|có thể|nếu|không|chưa|可以?(?=[延改推申])|能|如果|若|申请[延改推]|不|未|没有",
+  "iu",
+);
+// "Extended to March 1 for graduate students" may leave the reader out.
+const FOR_SOME = /^,? (?:but )?(?:only )?for (?!(?:all|every|everyone|the (?:whole|entire)|this|your)\b)[a-z]/i;
+const notDone = (text) => NOT_DONE.test(text) || /\bmay\b(?! \d)/.test(text);
+
+// "Instead of January 13", "not January 13", "(previously January 13)": the words beside a date that say it is out.
+const NOT_THIS = new RegExp(
+  `(?:\\b(?:instead of|rather than|in place of|no longer(?: due)?(?: on| by)?|not(?: on)?|replac(?:es|ing)|supersed(?:es|ing)|en (?:lugar|vez) de(?:l)?)|\\((?:previously|formerly|originally)(?: on| by)?|thay vì(?: ngày)?|而(?:不是|非)|不是) ?${WEEKDAY_BEFORE}$`,
+  "iu",
+);
+const GONE_AFTER = /^,? (?:(?:date|deadline) )?(?:no longer (?:applies|counts|stands|holds)|(?:is|was) (?:wrong|incorrect|a mistake|an error|void))\b/i;
+// These name an old date only when the sentence also gives the new one: "was due", "the original deadline of".
+const OLD_DATE =
+  /\b(?:earlier|old|original|previous|prior|former) (?:\w+ )?(?:date|deadline|time)(?: of|,| was| is|:| \(| on)* ?$|\b(?:was|were)(?: (?:originally|previously|first|initially))?(?: (?:due|set|scheduled|planned|supposed))?(?: to [a-z]+)?(?: (?:for|on|by|before))? $|\b(?:originally|previously) (?:(?:due|set|scheduled|planned) )?(?:(?:for|on|by) )?$|\b(?:said|stated|listed|announced|told you) (?:it was |by |on )?$|\bvenc[ií]a (?:el )?$/i;
+const NEW_GIVEN = new RegExp(
+  `\\b(?:now|new (?:\\w+ )?(?:date|deadline|time)|correct(?:ed|ion)?|updated|disregard|ignore|until|instead)\\b|\\b(?:has|have) been ${CHANGED}\\b|\\bse ${CHANGED_ES}`,
+  "iu",
+);
+const STILL_HOLDS = /\b(?:still|stands?|remains?|unchanged|stays?)\b/i;
+const IS_NOW = /^(?!.*(?:\b(?:and|but)\b|[,;])).{0,60}\b(?:(?:is|are) now|now (?:due|closes|ends))\b[^.;,]{0,25}$/i;
+
 // "The deadline moved to January 20" names a day ahead; "you moved on December 2" is a past fact.
-const NEW_DATE = new RegExp(`\\b(?:deadlines?|dates?|hearing|appointment|interview|exam|closing|meeting|visit|review|inspection|session|event|payment|class)\\b[^.;]*\\b(?:${CHANGED})\\b[^.;]*\\bto ${WEEKDAY_BEFORE}$`, "i");
-/** Whether the sentence says that another of its dates counts instead of this one. */
-function isReplaced(sentence, dates, i) {
-  if (dates.length < 2) return false;
-  const before = sentence.slice(Math.max(0, dates[i].index - 80), dates[i].index);
-  if (NOT_THIS.test(before) || WAS_DUE.test(before)) return true;
-  const next = dates[i + 1];
-  const gap = next && next.index - dates[i].end <= 90 ? sentence.slice(dates[i].end, next.index) : "";
-  return TO_NEW.test(gap) && ((FROM_OLD.test(before) && CHANGES.test(sentence)) || MOVED_TO.test(gap));
+const NEW_DATE = new RegExp(`\\b(?:deadlines?|dates?|hearing|appointment|interview|exam|closing|meeting|visit|review|inspection|session|event|payment|class)\\b[^.;]*\\b${CHANGED}\\b[^.;]*\\bto ${WEEKDAY_BEFORE}$`, "i");
+
+/** What the sentence does with its dates: `replaced` maps an old date to the new one, `unclear` the first of two to the second. */
+function changesIn(sentence, dates) {
+  const replaced = new Map();
+  const unclear = new Map();
+  if (dates.length < 2) return { replaced, unclear };
+  // "From Thursday, January 7": the comma belongs to the date.
+  const before = (i) => sentence.slice(Math.max(0, dates[i].index - 120, i ? dates[i - 1].end : 0), dates[i].index).replace(/day, $/, "day ");
+  const out = (i) => {
+    if (NOT_THIS.test(before(i)) || GONE_AFTER.test(sentence.slice(dates[i].end, dates[i].end + 60))) return !/\b(?:if|unless)\b/i.test(sentence);
+    return OLD_DATE.test(before(i)) && NEW_GIVEN.test(sentence) && !STILL_HOLDS.test(sentence) && !/\b(?:if|unless)\b/i.test(sentence);
+  };
+  const old = dates.map((_, i) => out(i));
+  for (const [i, date] of dates.entries()) {
+    if (old[i]) {
+      const to = [i + 1, i - 1, i + 2, i - 2].find((k) => dates[k] && !old[k]);
+      if (to !== undefined) replaced.set(i, to);
+      continue;
+    }
+    const next = dates[i + 1];
+    if (!next || old[i + 1] || next.index - date.end > 90) continue;
+    const gap = sentence.slice(date.end, next.index);
+    const from = FROM_OLD.test(before(i)) && CHANGE_BEFORE.test(before(i));
+    const named = CHANGE_OF.test(before(i)) && ITS_NAME.test(gap);
+    const inGap = CHANGE_IN_GAP.test(gap);
+    if (TO_NEW.test(gap) && (from || named || inGap)) {
+      const clause = sentence.slice(sentence.lastIndexOf(";", date.index) + 1).split(";")[0];
+      if (DONE.test(from || named ? before(i) : gap) && !notDone(clause) && !FOR_SOME.test(sentence.slice(next.end))) replaced.set(i, i + 1);
+      else unclear.set(i, i + 1);
+    } else if (IS_NOW.test(gap) && !notDone(sentence)) replaced.set(i, i + 1);
+  }
+  return { replaced, unclear };
 }
+
+const OLD_HERE = /\b(?:no longer|disregard|ignore|forget)\b[^.]*$/i;
+const OLD_BESIDE_NEW = /\b(?:old|previous|former|prior) (?:\w+ )?(?:date|deadline|time)\b[^.]*$|\b(?:said|told you|announced|listed|stated)\b[^.]*$|\bit was $/i;
+const NEW_HERE = new RegExp(`\\b(?:(?:is|are) now|now due|new (?:\\w+ )?(?:date|deadline)|correct(?:ed|ion)|${CHANGED} (?:(?:it|them|the \\w+) )?to)\\b`, "i");
+/** The same across two sentences: "Old deadline: March 1." beside "The new deadline is March 8." */
+function replacedBeside(sentences, allDates, at) {
+  const [date, second] = allDates[at];
+  if (!date || second) return null;
+  const before = sentences[at].slice(0, date.index);
+  const plain = OLD_HERE.test(before);
+  if (!plain && !OLD_BESIDE_NEW.test(before)) return null;
+  const to = [at + 1, at - 1].find((k) => {
+    if (!allDates[k]?.length || (!plain && !NEW_HERE.test(sentences[k]))) return false;
+    return !notDone(sentences[k].slice(0, allDates[k][0].end)) && !OLD_HERE.test(sentences[k].slice(0, allDates[k][0].index));
+  });
+  return to === undefined ? null : to;
+}
+const replacesNote = (wording) => `The email says this date replaces "${wording}".`;
+const unclearNote = (first, second, passed) => `Check this date: the email gives "${first}" and "${second}"; this is the ${passed ? "later" : "earlier"} one${passed ? ", because the other has passed" : ""}.`;
 
 const CLOCK = "(?:,? (?:at )?\\d{1,2}(?::\\d\\d)? ?[ap]\\.?m\\.?)?";
 const RANGE_GAP = new RegExp(`^${CLOCK},? ?(?:[-\u2013\u2014~～至到]|\\b(?:to|through|thru|until|till|al?|hasta)\\b|đến)(?: (?:and including|the|el|ngày))*,? ?${WEEKDAY_BEFORE}$`, "iu");
 const AND_GAP = new RegExp(`^${CLOCK},? ?(?:and|y|và|和|与)(?: (?:the|el|ngày))? ?${WEEKDAY_BEFORE}$`, "iu");
 const BETWEEN = new RegExp(`(?:\\b(?:between|entre)|giữa|在)(?: (?:the|el|ngày))? ?${WEEKDAY_BEFORE}$`, "iu");
-// What someone attends starts on the first day; a time to act in ends on the last one.
-const ATTENDED = /\b(?:interview(?:s|ed)?|orientation|conference|exams?|midterms?|finals|camp|retreat|festival|trainings?|closed|closure|break|move-?in|entrevistas?|ex[aá]menes)\b|phỏng vấn|面试|考试/i;
-const LASTS = /\b(?:internships?|jobs?|lease|semester|program|class(?:es)?|course|workshops?|visit|stay|event)\b/i;
-/** Whether the range names days something takes, and not a time to act in. Only the clause it stands in counts. */
-function startsFirst(sentence, index, end) {
-  const clauses = sentence.slice(0, index).split(/[;:.](?= )/);
-  const clause = (/\w{3}/.test(clauses.at(-1)) ? clauses.at(-1) : clauses.slice(-2).join(" ")) + sentence.slice(end).split(/[;:.](?= |$)/)[0];
-  return (ATTENDED.test(clause) || LASTS.test(clause)) && !TO_ACT.test(clause);
+// "Pay by February 12 to ..." has its deadline before the second date.
+const BY_FIRST = /\b(?:by|before|no later than)(?: \w+day,?)?(?: the)? $/i;
+
+// A range is a time to act in when its clause tells the reader to do something, says that something is accepted or open
+// then, or is the label of such a period. A hearing, a repair or a word this list doesn't know starts on the first day.
+const ACTS =
+  "(?:submit|file|upload|pay|apply|register|enroll|renew|vote|nominate|sign|send|e-?mail|mail|turn in|hand in|return(?! (?:to|from|for)\\b)|drop|pick up|order|add|withdraw|choose|select|pick|accept|claim|fill (?:out|in)|provide|respond|reply|comment|appeal|dispute|update|confirm|cancel|rsvp|redeem|complete(?= .*\\b(?:forms?|surveys?|evaluations?|applications?|questionnaires?|modules?|checklists?|quiz|paperwork|online)\\b))";
+const ACTED = "(?:submitted|filed|uploaded|paid|returned|received|postmarked|claimed|picked up|turned in|renewed|added|dropped|made online)";
+const TOLD_TO_ACT = new RegExp(`(?:^|[,:(]\\s*|\\b(?:please|must|may|can|should|to|and|or|then|also|need to) )(?:(?:also|now|then) )?${ACTS}\\b`, "i");
+const TAKEN_THEN = new RegExp(
+  `\\b(?:accept(?:ed|s|ing)|(?:is|are|stays?|remains?|be) (?:now )?open|opens?(?! (?:house|mic|studio|rehearsal))|(?:is|are|be) ${ACTED})\\b|\\bany (?:day|time)\\b|\\bdue (?:between|from)\\b`,
+  "i",
+);
+const PERIOD_LABEL =
+  /(?:\b(?:applications?|registration|enrollment|nominations?|renewals?|submissions?|sign-?ups?|elections?|voting|payments?|filing|add\/drop|comments?|requests?|claims?|petitions?|refunds?|selection|pre-?orders?)(?: (?:period|window|dates?|phase|days))?|\bwindow)(?:[: ]+(?:is|are|runs?|goes|lasts?|will (?:be|run)|begins?))?[: ]*(?:from|between)? *(?:\w+day,? )?(?:the )?$/i;
+const TAKEN_FOREIGN = /\b(?:inscri(?:b|p)\w+|matric\w+|present(?:ar|e)|entreg(?:ar|ue)|pag(?:ar|ue)|solicit\w+|env[ií](?:ar|e)|plazo)\b|nộp|đăng ký|đóng|thanh toán|申请|提交|报名|注册|缴|交|选课/iu;
+const NOT_OPEN = /\b(?:closed|closure|unavailable|no|not|cannot|suspended|paused|down|offline|out of)\b|n['’]t\b/i;
+const ATTENDED =
+  /\b(?:interview(?:s|ed)?|orientation|conference|exams?|midterms?|finals|camp|retreat|festival|trainings?|break|move-?in|hearings?|trial|appointments?|shifts?|leave|time off|trips?|visits?|stay|entrevistas?|ex[aá]menes|audiencia|cita|internships?|jobs?|lease|workshops?|events?|classes)\b|phỏng vấn|phiên tòa|tại tòa|面试|考试/i;
+// "Register for the workshop February 8-12", "Apply for leave from March 8 to 12": the days belong to the thing.
+const LAST_WORDS = /\b(?:[\w'’-]+ ){0,2}[\w'’-]+(?=(?: (?:is|are))?(?: (?:from|between|on|during|at))?(?: \w+day,?)?(?: the)? *$)/i;
+const FOR_A_THING = /\bfor (?:(?!from|between|any|during)[\w'’-]+ ){1,4}$|\bfor $/i;
+const CHOICE = /\b(?:choose|pick|select|decide|switch) between\b/i;
+
+/** Whether a range is a time to act in, which ends on its last day. Only the clause it stands in counts. */
+function endsLast(sentence, index, end, previous = "") {
+  // "Applications are accepted" on the line above, with no stop after it, belongs to the range.
+  const cut = /[\u4e00-\u9fff]$/.test(previous) && /^[\u4e00-\u9fff]/.test(sentence);
+  const lead = (cut || /^\W*$/.test(sentence.slice(0, index))) && !/[.!?;。！？]$/.test(previous) ? previous + (cut ? "" : " ") : "";
+  const clauses = (lead + sentence.slice(0, index)).split(/[;:.](?= )/);
+  const before = /\w{3}/.test(clauses.at(-1)) ? clauses.at(-1).trimStart() : clauses.slice(-2).join(" ").trimStart();
+  const after = sentence.slice(end).split(/[;:.](?= |$)/)[0];
+  const clause = `${before} ${after}`;
+  if (NOT_OPEN.test(clause) || CHOICE.test(before)) return false;
+  if (TAKEN_FOREIGN.test(clause)) return !ATTENDED.test(clause);
+  if (PERIOD_LABEL.test(before)) return true;
+  const own = LAST_WORDS.exec(before)?.[0] || "";
+  if (ATTENDED.test(own) || ATTENDED.test(/^ \w+/.exec(after)?.[0] || "")) return false;
+  if (TAKEN_THEN.test(before)) return true;
+  if (TOLD_TO_ACT.test(before)) return !FOR_A_THING.test(before);
+  return /^\W*(?:from|between|during)?\W*$/i.test(before) && TOLD_TO_ACT.test(after);
 }
 const WEEK_OF = /\b(by|before)? ?(?:the )?week of (?:monday,? )?(?:the )?$/i;
 const rangeNote = (wording, last) => `The email gives "${wording}"; this is its ${last ? "last" : "first"} day.`;
@@ -90,6 +205,10 @@ const MISLEADING = new RegExp(
     "\\b(?:sales|property|hotel) tax(?:es)?\\b",
     "\\b(?:medical|physical|eye|dental) exams?\\b",
     "\\bvisa (?:cards?|debit|gift)\\b|\\bvisa(?:,| and| or|/) ?(?:mastercard|amex|discover)\\b|\\bpassport photos?\\b",
+    "\\btravel (?:reimbursements?|expenses?|grants?|awards?|stipends?|funds?|funding|budgets?|costs?|receipts?|vouchers?|insurance|agen(?:cy|ts?)|clubs?|teams?)\\b",
+    "\\b(?:trip|travel) (?:photos?|pictures|deposits?|fees?)\\b|\\bflight (?:simulators?|clubs?|schools?|lessons?)\\b",
+    "\\bcpt codes?\\b|\\b(?:opt|cpt) (?:team|staff|newsletter)\\b|\\binternship (?:(?:and|&) \\w+ )?(?:fairs?|expos?|workshops?|panels?|postings?|listings?|newsletters?)\\b",
+    "(?<!\\bas )\\b(?:an|one|another|the|our) interns?(?= (?:\\w+ed|made|wrote|built|drew|took|ran|was|were)\\b)",
     "\\bcard readers?\\b|\\binterlibrary loans?\\b",
     "\\b(?:storage|housing|apartment|rental) units?\\b|\\b(?:the|your|this) unit\\b",
     "\\b(?:open|benefits?|plan|insurance|new[- ]hire) enrollment\\b|\\bhires? complete enrollment\\b",
@@ -108,7 +227,7 @@ function subjectOf(sentence) {
 
 // Someone moves home. "We moved the meeting" and "move your car" report no new address.
 const MOVES =
-  /\b(?:you|i|we|they|students?)(?:'ve| have)?(?: recently| just)? moved?\b(?! (?:your|the|it|that|this|any|out|in)\b)|\bmov(?:e|ed|ing) (?:in)?to (?:an?|another|your|the)(?: new| different)? (?:apartment|address|place|room|home|house|dorm|city|state)\b|\b(?:of|the) mov(?:e|ing)\b(?![- ](?:out|in)\b)/i;
+  /\b(?:you|i|students?)(?:'ve| have)?(?: recently| just)? moved?\b(?! (?:your|the|it|that|this|any|out|in)\b)|\bmov(?:e|ed|ing) (?:in)?to (?:an?|another|your|the)(?: new| different)? (?:apartment|address|place|room|home|house|dorm|city|state)\b|\b(?:of|the) mov(?:e|ing)\b(?![- ](?:out|in)\b)/i;
 
 // The full-time rule and the 20-hour limit are Critical, so a word like "units" or "hours" never brings them alone: its
 // own clause has to say that it is about classes or about work. "Two units of blood" and "open 24 hours" don't.
@@ -117,7 +236,8 @@ const sameClause = (text, word, evidence) => word.test(text) && evidence.test(te
 
 const COURSE_CODE = "(?!(?:JAN|FEB|MAR|APR|MAY|JUNE?|JULY?|AUG|SEPT?|OCT|NOV|DEC|ROOM|LOT|GATE|FORM) )(?:[A-Z]{2,8}|Math|Stats?|Phys(?:ics)?|Chem|Bio|Econ|Hist(?:ory)?|Engl(?:ish)?|Psych|Data) [A-Z]?\\d{1,3}[A-Z]{0,2}\\b";
 const LEAVES_COURSE = new RegExp(`\\b(?:[Dd]rop(?:s|ped|ping)?|[Rr]emov(?:e|es|ed|ing)|[Ww]ithdr[ae]w(?:s|n|ing|al)?|[Cc]ancel(?:l?ing|l?ed)?|[Uu]nenroll(?:ed|ing)?)(?: from)?(?: your| the| either| one of)? ${COURSE_CODE}`);
-const COURSE = /\b(?:class(?:es)?|courses?|semester|term)\b/i;
+// "Drop the class by Friday", but not "the class ring", which is some other thing.
+const COURSE = /\b(?:class(?:es)?|courses?|semester|term)\b(?= (?:by|before|after|on|in|at|until|without|with|for|from|this|that|these|and|or|is|are|was|were|will|must|can|may|should|need|has|have|you|your|if|to|of|during|now|online|no|not|as|while|when|because|so|but|drop|deadline|changes?|schedule|section|number|\d)\b|[^\w ]| ?$)/i;
 const LEAVES = /\b(?:drop|dropp(?:ed|ing)|withdraw(?:ing|al)?|(?:cancel(?:l?ing)?|remov(?:e|ing)) (?:the|your|an?|this|one) (?=class|course))\b/i;
 const UNIT_COUNT = /\bunits\b|\b\d+[- ]unit\b|\bunit (?:load|minimum|requirement)s?\b|\bcredits\b|\bcredit (?:hours?|load)\b/i;
 const SCHOOL = /\b(?:class(?:es)?|courses?|units?(?= short)|semester|enroll\w*|regist\w*|advis[eo]r|full[- ]time)\b/i;
@@ -129,7 +249,24 @@ const LEAVES_SCHOOL = /\b(?:unenroll\w*|disenroll\w*|leave of absence|(?:semeste
 // "Enroll your dog" and "enroll the car" have someone else to enroll.
 const ENROLLS = /\benroll(?:ed|ing|ment)?\b(?! (?:your|the|an?|my|his|her|their|our) (?!(?:\w+ )?(?:class|course)))|\bregist(?:er|ered|ration) (?:for|in) (?:\w+ )?(?:classes|courses|spring|fall|summer)\b|\b(?:matricularse|matric[uú]lese|inscr[ií]base)\b|môn học|tín chỉ|选课|退课|学分/i;
 const NOT_ENROLLS = /\bholds?\b|\benrollment (?:verification|certificate|agreement|form)/i;
-const enrolls = (sentence) => ENROLLS.test(sentence) && !NOT_ENROLLS.test(sentence);
+// People also enroll in a health plan, a payment plan or a mailing list. The words next to "enroll" have to be about
+// classes, or there are none ("Enroll by January 8") and neither the sentence nor its letter is about such a plan.
+const STUDY = "class(?:es)?|courses?|units?|credits?|semester|term|quarter|spring|summer|fall|autumn|winter|phase|sections?|seminars?|labs?|full[- ]time|part[- ]time|(?:degree|academic) program|(?:the|this|our) (?:university|college|school)";
+const STUDY_WORD = new RegExp(`\\b(?:${STUDY}|student|academic|registrar|calcentral)\\b`, "i");
+const ENROLLED_IN = /\benroll(?:ed|ing|ment)?,? (?:in|into|for|with)\b((?: [^\s,;:()]+){1,6})/gi;
+const ENROLLED_IN_STUDY = [new RegExp(`\\b(?:${STUDY}|(?:at least|at most|only|(?:fewer|less|more) than) \\d+)\\b`, "i"), new RegExp(COURSE_CODE)];
+const KIND_OF_ENROLLMENT = /\b([\w-]+) enrollment\b/gi;
+const STUDY_ENROLLMENT = new RegExp(`^(?:${STUDY}|\\d|i+|student|academic|late|early|continuous|continued|current|active|new|your|my|our|their|his|her|its|the|an?|this|that|any|all|of|on|in|and|or|for|to|with|without|after|before|until|block|confirm|complete|verify|finish|cancel|keep|lose|maintain|check|update|review)$`, "i");
+const OTHER_PLAN = /\b(?:insurance|ship|health|dental|vision|medical|medi-?cal|medicare|benefits?|coverage|premiums?|401\(?k\)?|retirement|payment plan|auto-?pay|mailing list|newsletter|rewards?|loyalty|membership|subscription|hr|human resources)\b/i;
+let otherPlanLetter = false;
+function otherEnrollment(sentence) {
+  const objects = [...sentence.matchAll(ENROLLED_IN)];
+  const kinds = [...sentence.matchAll(KIND_OF_ENROLLMENT)];
+  if (objects.some(([, words]) => ENROLLED_IN_STUDY.some((study) => study.test(words)))) return false;
+  if (objects.length || kinds.some(([, kind]) => !STUDY_ENROLLMENT.test(kind))) return true;
+  return !STUDY_WORD.test(sentence) && (OTHER_PLAN.test(sentence) || otherPlanLetter);
+}
+const enrolls = (sentence) => ENROLLS.test(sentence) && !NOT_ENROLLS.test(sentence) && !otherEnrollment(sentence);
 function losesUnits(sentence) {
   return (
     LEAVES_COURSE.test(sentence) || LEAVES_SCHOOL.test(sentence) || FULL_TIME.test(sentence) ||
@@ -153,7 +290,7 @@ const TAX_FILING =
 // The travel signature is about leaving the U.S., not about cash for "the trip" or a travel grant.
 const LEAVES_COUNTRY = /\b(?:leav(?:e|es|ing)|exit(?:ing)?|(?:re-?)?enter(?:ing)?|return(?:ing)? to|(?:back|get|come) (?:in)?to|outside) the (?:u\.?s\b|united states|states\b|country)/i;
 const OWN_TRIP =
-  /\bflights?\b|\bre-?ent(?:ry|er\w*)\b|\b(?:your|my|our) (?:(?!field\b)[\w-]+ ){0,2}(?:trip|travels?)\b|\b(?:you|i|we)(?:['\u2019]ll|['\u2019]re| will| are| can| may| plan to)? (?:travel|fly)(?:l?ing)?\b|\b(?:trip|travel(?:l?ing)?|fly(?:ing)?) (?:home|abroad|overseas|back|internationally|outside)\b|\btravel signatures?\b|\b(?:before|when|while) travel(?:l?ing)\b|\b(?:winter|spring|summer) break (?:trip|travel)\b/i;
+  /\bflights?\b|\bre-?ent(?:ry|er\w*)\b|\b(?:your|my|our) (?:(?!field\b)[\w-]+ ){0,2}(?:trip|travels?)\b|\b(?:you|i|we)(?:['\u2019]ll|['\u2019]re| will| are| can| may| plan to)? (?:travel|fly)(?:l?ing)?\b|\b(?:trip|travel(?:l?ing)?|fly(?:ing)?) (?:home|abroad|overseas|back|internationally|outside)\b|\btravel (?:signatures?|validation|endorsement)\b|\b(?:before|when|while) travel(?:l?ing)\b|\b(?:winter|spring|summer) break (?:trip|travel)\b/i;
 const TRAVEL_PAPERS = /\b(?:international|break|holiday) travel\b|\btravel (?:documents?|plans?|dates?|history|requests?|forms?|letters?|advisor(?:y|ies)|bans?|rules?|validation|endorsement)\b/i;
 // "Contact us two weeks before your trip" says when, not what the task is about.
 const BEFORE_TRIP = /\b(?:days?|weeks?|months?) before (?:your|my|our) (?:trip|flight|travels?)\b/gi;
@@ -197,7 +334,7 @@ const CATEGORY_TERMS = {
     [/\bfinalists?\b/i, 3], [/\bbecas?\b|học bổng|奖学金/i, 4],
   ],
   academic: [
-    [{ test: aboutUnits }, 3], [/\benrollment\b/i, 2],
+    [{ test: aboutUnits }, 3], [{ test: (sentence) => /\benrollment\b/i.test(sentence) && !otherEnrollment(sentence) }, 2],
     [/\bcourses?\b/i, 1], [/\bclass(?:es)?\b/i, 1], [/\bregist(?:er|ration)\b(?! (?:your|the|an?|this)\b)/i, 1], [/\bregistrar\b/i, 2],
     [/\btranscripts?\b/i, 2], [/\bgraduat(?:e|es|ing|ion)\b/i, 1], [/\b(?:thesis|dissertation)\b/i, 2], [/\b(?:exams?|midterms?|finals)\b/i, 2],
     [/\bgrades\b|\b(?:your|final|letter|course) grade\b|\bgrade (?:change|appeal|option|report|point)s?\b|\bgrading\b/i, 1], [/\b(?:problem sets?|homework|psets?|quiz(?:zes)?|lab reports?|term papers?)\b/i, 2], [/\b(?:your|an?|declare|change) majors?\b(?! \w+ (?:in|to)\b)/i, 1],
@@ -316,7 +453,7 @@ function findDates(sentence, letter) {
   const found = foreignDates(sentence);
 
   let match;
-  const iso = /\b(\d{4})([-/.])(\d{1,2})\2(\d{1,2})\b/g;
+  const iso = /\b(\d{4})([-/.])(\d{1,2})\2(\d{1,2})(?=T\d|\b)/g;
   while ((match = iso.exec(sentence))) {
     found.push({ index: match.index, end: match.index + match[0].length, y: +match[1], m: +match[3], d: +match[4] });
   }
@@ -375,15 +512,27 @@ function clauseOf(sentence, date) {
   return sentence.slice(start, end);
 }
 
-function resolveDate(date, sentence, today) {
+// The day a letter was sent, from its own "Sent:" or "Date:" line. Its dates count from there.
+const SENT_LINE = /^(?:sent|date|letter date|notice date|fecha)\s*:\s*(.{6,60})$/gim;
+function sentDay(text, letter, today) {
+  const days = [...text.matchAll(SENT_LINE)]
+    .flatMap(([, rest]) => findDates(rest, letter).slice(0, 1))
+    .map((date) => date.y && isoDate(date.y, date.m, date.d))
+    .filter((day) => day && day <= today && daysBetween(day, today) <= 365);
+  return days.sort().pop() || today;
+}
+
+function resolveDate(date, sentence, today, sent = today) {
   if (date.y != null) return isoDate(date.y, date.m, date.d);
   const year = parseDate(today).getUTCFullYear();
   const currentYear = isoDate(year, date.m, date.d);
+  const before = sentence.slice(Math.max(0, date.index - 80), date.index);
+  const last = currentYear && currentYear < today ? currentYear : isoDate(year - 1, date.m, date.d);
+  // Passed is passed, also for "by January 20": a deadline a year away would be the wrong one.
+  if (last && daysBetween(last, sent) <= JUST_PASSED_DAYS) return last;
   if (currentYear && currentYear >= today) return currentYear;
   const next = isoDate(year + 1, date.m, date.d) || currentYear;
-  const before = sentence.slice(Math.max(0, date.index - 80), date.index);
   if (WAS_DUE.test(before) && currentYear && daysBetween(currentYear, today) <= NEAR_PAST_DAYS) return currentYear;
-  if (COVERS.test(before) && currentYear && daysBetween(currentYear, today) <= COVERED_DAYS) return currentYear;
   if (DEADLINE_CUE.test(before) || NEW_DATE.test(before)) return next;
   const clause = clauseOf(sentence, date);
   // Past-tense events ("moved on Dec 2") point at the most recent occurrence, not next year.
@@ -650,15 +799,48 @@ function actionTitle(sentence, date) {
   return capitalize(phrase);
 }
 
+// What a letter says has to happen to a thing, as the task: "the keys must be returned" -> "Return keys".
+const TO_BE_DONE = {
+  paid: "pay", confirmed: "confirm", returned: "return", submitted: "submit", completed: "complete", sent: "send", signed: "sign",
+  uploaded: "upload", renewed: "renew", updated: "update", filed: "file", emptied: "empty", moved: "move", removed: "remove",
+  corrected: "correct", verified: "verify", accepted: "accept", approved: "approve", mailed: "mail", cleaned: "clean", bought: "buy",
+};
+// The words before the date, when a clause is no more than its subject and what happens to it.
+const CLAUSE_SUBJECT = new RegExp(
+  `(?:^|[;:]\\s*|,\\s*(?:and|but|so)?\\s*)(?:(?:all|the|your|our|any|an?|this|these|each|every|both) )*([^,;:]{3,60}?) (?:((?:is|are|will be) due)|(must be|needs? to be|ha(?:s|ve) to be|should be) in|(closes|close|expires?|ends?|begins?|starts?|opens?)|(?:must be|needs? to be|ha(?:s|ve) to be|should be) (${Object.keys(TO_BE_DONE).join("|")}))\\s*(?:on|by|before|no later than)?\\s*$`,
+  "i",
+);
+const NOT_A_NAME = /\b(?:it|this|that|these|those|they|them|we|us|you|he|she|who|which|what|there|here|if|when|because|unless|until|so|then|please|is|are|was|were|be|been|will|would|must|should|can|may|ha(?:s|ve|d)|do(?:es)?|did|not|by|before|after|within|missing|deadline|date|everything|all)\b/i;
+
 // "the scholarship application is due Jan 15" -> "Scholarship application due"; "Your TA appointment begins Jan 20"
-// -> "TA appointment begins". Used only when the category title is generic.
+// -> "TA appointment begins"; "Spring housing forms are due Jan 20" -> "Spring housing forms due". Used only when the
+// category title is generic, and every word comes from the sentence.
 function describedTitle(sentence, date) {
   const before = sentence.slice(0, date.index);
   const due = /\b(?:the|your)\s+([^,;:]{3,50}?)\s+(?:is|are)\s+due\s*(?:on|by)?\s*$/i.exec(before);
   if (due) return `${capitalize(due[1].trim())} due`;
   const event = /\b(?:the|your)\s+([^,;:]{3,50}?)\s+(begins|starts|opens|closes|ends)\s*(?:on)?\s*$/i.exec(before);
   if (event) return `${capitalize(event[1].trim())} ${event[2].toLowerCase()}`;
-  return null;
+  const clause = CLAUSE_SUBJECT.exec(before);
+  const named = (phrase) => phrase.length <= 50 && phrase.split(" ").length <= 8 && /[a-z]{3}/i.test(phrase) && !NOT_A_NAME.test(phrase);
+  const subject = clause?.[1].trim().replace(/\s+/g, " ");
+  if (subject && named(subject)) {
+    const [, , , , verb, done] = clause;
+    if (verb) return `${capitalize(subject)} ${verb.toLowerCase()}`;
+    if (done) return `${capitalize(TO_BE_DONE[done.toLowerCase()])} ${subject}`;
+    return `${capitalize(subject)} due`;
+  }
+  const what = /\b(?:deadline|due date) for (?:(?:the|your|our|all|an?) )?([^,;:]{3,50}?) (?:is|are|will be)\s*(?:on\s*)?$/i.exec(before)?.[1];
+  return what && named(what) ? `${capitalize(what)} due` : null;
+}
+
+// "Please upload it within 10 days", right after "We are missing your proof of health insurance": the title names it.
+const MISSING = /\b(?:missing|(?:still )?need|have not received|haven['\u2019]t received|waiting for|did not get|require) ((?:your|a|an|the) [^,;:.!?]{3,45})[.!]?$/i;
+function nameIt(action, previous) {
+  const thing = / it\b/.test(action || "") && MISSING.exec(String(previous || "").trim())?.[1];
+  if (!thing || NOT_A_NAME.test(thing)) return action;
+  const title = action.replace(/ it\b/, ` ${thing}`);
+  return title.length <= 70 ? title : `${action.split(" it")[0]} ${thing}`;
 }
 
 function titleFor(mention, ctx) {
@@ -674,7 +856,8 @@ function titleFor(mention, ctx) {
 
   const title = categoryTitle(mention, ctx, subjectOf(lower));
   if (!GENERIC_TITLES.has(title)) return title;
-  return mention.described || TERM_TITLES.find(([pattern]) => pattern.test(lower))?.[1] || title;
+  const subject = subjectOf(lower);
+  return mention.described || TERM_TITLES.find(([pattern]) => pattern.test(subject))?.[1] || title;
 }
 
 // "Students graduating in May can file the I-765 starting Feb 13" or "apply up to 90 days before your program end
@@ -788,7 +971,7 @@ function planFor(mention, amount, ctx) {
     };
   }
 
-  if (mention.role === "travel") {
+  if (mention.role === "travel" || (mention.category === "immigration" && /\btravel (?:signature|validation|endorsement)s?\b/.test(lower))) {
     return {
       why: "Without a valid travel signature, you may not be re-admitted in F-1 status after the trip.",
       steps: [
@@ -968,18 +1151,44 @@ function planFor(mention, amount, ctx) {
   };
 }
 
+// "The office is closed on February 15" and "We will email your results by February 12" name a day and ask for nothing.
+// The card says so. A word that could ask for something keeps the usual card, and so does a label with no verb.
+const STATES =
+  /\b(?:begins?|starts?|started|returns?|resumes?|reopens?|opens|plays?|comes? (?:out|back)|takes? place|runs?|is|are|will|would|turns?|arrives?|falls?|there(?:'s| is| are))\b|\bclosed\b/i;
+const MAY_ASK =
+  /\b(?:you|yours?|please|kindly|due|deadline|by|before|until|till|no later|must|needs?|required?|requires|should|shall|ha(?:ve|s) to|last day|final|expir\w*|closes?|ends?|stops?|payable|paid|pay|owed?|fees?|rent|increase\w*|appeals?|respond|repl(?:y|ies)|submit\w*|regist\w*|applications?|apply|enroll\w*|sign\w*|rsvp|court|hearing|judge|trial|appointment|interviews?|exams?|midterms?|quiz(?:zes)?|tests?|inspections?|scheduled|shut ?off|unless|otherwise|if|visa|i-20|passport|jury|move-?in|check-?in|trip|so|then)\b|;/i;
+const PROMISER = "(?:we|i|(?:the|our|an?|your) (?:[\\w'-]+ ){0,2}?(?:office|team|staff|officer|department|committee|technician|advis[eo]r|registrar|center|agency|bureau|desk))";
+const PROMISES = new RegExp(
+  `(?:^|[,;] )${PROMISER} (?:will|(?:aim|expect|plan|hope)s? to) (?:\\w+ly )?(?:e-?mail|send|mail|post|announce|notify|contact|reply|respond|review|decide|publish|release(?! your)|deposit|issue|call|share|let you know|get back|stop by|visit)\\b` +
+    "|\\byour (?:\\w+ )?(?:refund|payment|check|card|results?|decision|package|order) (?:(?:of )?\\$[\\d.,]+ )?(?:will|should) (?:be (?:deposited|mailed|sent|issued|posted|released|credited|delivered)|arrive|ship)\\b" +
+    "|\\byou (?:will|should) (?:get|receive|hear)\\b|^(?:le|les) enviaremos\\b|^我们(?:将|会)",
+  "i",
+);
+const ASKS = /\b(?:please|kindly|unless|otherwise|if|must|need|required|have to|submit|return|reply by|sign|upload|pay|due|deadline)\b|请|必须|\bdebe\b/i;
+const ORDERS = /^\W*(?:(?:please|kindly|then|also|and) )?(?:return|start|begin|resume|run|open|turn|play|arrive|come|bring|send|drop|pick|meet|take|make|give|get|leave|keep|book|call|check|clear|claim|collect|remove|empty|vote|buy|order|hand|mail|e-?mail|reserve|attend|join|show|visit|move|finish|complete|fill|upload|confirm|renew|report|request|tell|let us|write)\b(?! of\b)/i;
+function asksNothing({ sentence, category, rule, role, date, range, stated }) {
+  // A time to act in, or "Return the keys February 12": the reader has something to do.
+  if (/this is its last day/.test(range || "") || ORDERS.test(sentence)) return false;
+  if (stated === false || !date || rule || role || /^(?:immigration|tax)$/.test(category) || /replaces "|Check this date/.test(range || "")) return false;
+  return PROMISES.test(sentence) ? !ASKS.test(sentence) : STATES.test(sentence) && !MAY_ASK.test(sentence);
+}
+
 function buildItem(mention, ctx) {
   let amount = mention.amount;
   if (amount == null && mention.category === "scholarship" && isScholarshipDue(mention.sentence)) {
     amount = ctx.docAmount;
   }
 
-  const plan = planFor(mention, amount, ctx);
+  const only = asksNothing(mention);
+  const plan = only
+    ? { why: "The email mentions this date. No request to you was found in that sentence, so read it yourself.", steps: ["Read the sentence and decide if the day affects you", "Keep the day on your calendar if it does"] }
+    : planFor(mention, amount, ctx);
+  const title = titleFor(mention, ctx);
   const item = {
-    title: titleFor(mention, ctx),
+    title: only && GENERIC_TITLES.has(title) ? "Date in the email" : title,
     date: mention.date,
     category: mention.category,
-    severity: severityFor(mention, amount),
+    severity: only ? "medium" : severityFor(mention, amount),
     why: plan.why,
     steps: plan.steps,
     origin: "agent",
@@ -999,7 +1208,6 @@ const LATE_SIGNATURE_TITLE = "Get a new I-20 travel signature before your trip";
 
 function derivedItems(mentions, programEnd, today) {
   const items = [];
-  let count = 0;
 
   for (const move of uniqueByDate(mentions.filter((mention) => mention.role === "move"))) {
     const rule = RULE_BY_ID["sevis-address"];
@@ -1020,7 +1228,6 @@ function derivedItems(mentions, programEnd, today) {
       origin: "agent",
       evidence: move.sentence,
     });
-    count += 1;
   }
 
   for (const start of uniqueByDate(mentions.filter((mention) => mention.role === "start"))) {
@@ -1032,7 +1239,7 @@ function derivedItems(mentions, programEnd, today) {
         title: "Your internship starts after graduation: file for OPT, not CPT",
         date: today && open < today ? today : open,
         category: "employment",
-        severity: "high",
+        severity: rule.severity,
         ruleId: rule.id,
         source: rule.source,
         why: `Your internship starts ${start.date}, after your program ends ${programEnd}. CPT only covers work while you're enrolled, so this job needs post-completion OPT. File when the window opens on ${open} so the EAD card can arrive before your start date.`,
@@ -1040,8 +1247,7 @@ function derivedItems(mentions, programEnd, today) {
         origin: "agent",
         evidence: start.sentence,
       });
-      count += 1;
-      continue;
+        continue;
     }
     const rule = RULE_BY_ID["cpt-auth"];
     const planned = addDays(start.date, -30);
@@ -1063,7 +1269,6 @@ function derivedItems(mentions, programEnd, today) {
       origin: "agent",
       evidence: start.sentence,
     });
-    count += 1;
   }
 
   const trips = uniqueByDate(mentions.filter((mention) => mention.role === "travel"));
@@ -1102,7 +1307,6 @@ function derivedItems(mentions, programEnd, today) {
       origin: "agent",
       evidence: `${trip.sentence} ${signature.sentence}`.trim(),
     });
-    count += 1;
   } else if (signatures.length) {
     const signature = signatures[0];
     const expiry = addMonths(signature.date, 12);
@@ -1122,10 +1326,9 @@ function derivedItems(mentions, programEnd, today) {
       origin: "agent",
       evidence: signature.sentence,
     });
-    count += 1;
   }
 
-  return { items, count };
+  return items;
 }
 
 // "Two weeks before you leave" counts back from the departure: a date written right after the phrase, else the first
@@ -1188,6 +1391,12 @@ function relativeItems(relatives, mentions, anchors, ctx, today) {
   return { items, usedTrips, placed };
 }
 
+// "within 30 days after the decision" -> "after the decision". The card quotes the whole count once, in its note.
+const eventOf = (wording) => {
+  const [, side, event] = /\b(after|following|from|before|prior to) (.+)$/i.exec(wording) || [];
+  return event ? `${/^(?:before|prior)/i.test(side) ? "before" : "after"} ${event}` : wording;
+};
+
 // "Return the form within 10 days", counted from today. The whole text decides which times are the reader's (a wrapped
 // line loses its subject), and each sentence gives its own card. A deadline counted from a date the email doesn't give
 // ("30 days after the hearing") gets a card with no date, because a date is never guessed: `counted` has its wording.
@@ -1199,7 +1408,8 @@ function fromTodayItems(input, sentences, relatives, ctx, today, letter, doc) {
   const open = new Set(whole.elsewhere.map(key));
   const items = [];
   const starts = [];
-  for (const sentence of sentences.map((line) => line.replace(/\s+/g, " "))) {
+  for (const [at, line] of sentences.entries()) {
+    const sentence = line.replace(/\s+/g, " ");
     const done = relatives.filter((relative) => relative.sentence.replace(/\s+/g, " ") === sentence).map(({ rel }) => rel);
     const { windows, elsewhere } = relativeDeadlines(sentence, today);
     const category = classifySentence(sentence, doc);
@@ -1212,8 +1422,8 @@ function fromTodayItems(input, sentences, relatives, ctx, today, letter, doc) {
       if (done.some((rel) => found.index < rel.end && found.end > rel.index)) continue;
       const { sure = false, given = false, written = false } = counted.get(key(found)) || {};
       if (found.due ? !found.limit || !counted.has(key(found)) || (dated && !sure) : !open.has(key(found))) continue;
-      const mention = { sentence, category, rule, amount: extractSentenceAmount(sentence), role: null, date: found.due || found.date || null };
-      const item = buildItem({ ...mention, action: actionTitle(sentence, found), described: describedTitle(sentence, found) }, ctx);
+      const mention = { sentence, category, rule, amount: extractSentenceAmount(sentence), role: null, date: found.due || found.date || null, stated: false };
+      const item = buildItem({ ...mention, action: nameIt(actionTitle(sentence, found), sentences[at - 1]), described: describedTitle(sentence, found) }, ctx);
       delete item.stated;
       if (mention.date) item.fromToday = true;
       else item.counted = found.wording;
@@ -1223,7 +1433,7 @@ function fromTodayItems(input, sentences, relatives, ctx, today, letter, doc) {
         items.push(item);
         continue;
       }
-      if (GENERIC_TITLES.has(item.title)) item.title = `Due ${found.wording}`;
+      if (GENERIC_TITLES.has(item.title)) item.title = `Due ${mention.date ? found.wording : eventOf(found.wording)}`;
       if (!sure) item.why += ` ${checkNote(found.wording)}`;
       else if (!written) item.why += given ? ` Counted "${found.wording}" from today, ${today}.` : ` ${startNote(found.wording, today)}`;
       items.push(item);
@@ -1247,6 +1457,7 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
     work: WORK_LETTER.test(input),
     award: SCHOLARSHIP_LETTER.test(input),
   };
+  otherPlanLetter = OTHER_PLAN.test(input) && !STUDY_WORD.test(input);
   const ctx = {
     awardName: extractAwardName(input),
     grant: /\bgrants?\b/i.test(input) && !/\b(?:scholarships?|fellowships?|awards?)\b/i.test(input),
@@ -1255,12 +1466,24 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
 
   const mentions = [];
   const relatives = [];
-  // The dates that the email itself takes back, and the ones it gives as a range: the server holds a model to both.
+  // The dates that the email itself takes back, and the ones it gives as a pair: the server holds a model to both.
   const replaced = [];
   const ranges = [];
   const letter = numericOrder(input);
-  for (const sentence of sentences) {
-    const dates = findDates(sentence, letter);
+  const sent = sentDay(input, letter, day);
+  const allDates = sentences.map((sentence) => findDates(sentence, letter));
+  // Old dates named in the sentence beside the new one: the new date's sentence => the old wording.
+  const oldBeside = new Map();
+  const droppedHere = new Set();
+  for (const at of sentences.keys()) {
+    const to = replacedBeside(sentences, allDates, at);
+    if (to === null) continue;
+    droppedHere.add(at);
+    oldBeside.set(to, allDates[at][0]);
+    oldBeside.set(`${to} text`, sentences[at].slice(allDates[at][0].index, allDates[at][0].end));
+  }
+  for (const [at, sentence] of sentences.entries()) {
+    const dates = allDates[at];
     const rels = findRelatives(sentence);
     if (!dates.length && !rels.length) continue;
     const category = classifySentence(sentence, doc);
@@ -1269,7 +1492,7 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
     const anchorDates = new Map();
     for (const rel of rels) {
       const date = dates.find((candidate) => candidate.index >= rel.end && ANCHOR_GAP.test(sentence.slice(rel.end, candidate.index)));
-      const anchorDate = date ? resolveDate(date, sentence, day) : null;
+      const anchorDate = date ? resolveDate(date, sentence, day, sent) : null;
       if (date) anchorDates.set(date, anchorDate);
       relatives.push({
         sentence,
@@ -1279,20 +1502,36 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
         role: null,
         rel,
         anchorDate,
-        action: actionTitle(sentence, rel),
+        action: nameIt(actionTitle(sentence, rel), sentences[at - 1]),
         described: describedTitle(sentence, rel),
       });
     }
+    const { replaced: old, unclear } = changesIn(sentence, dates);
+    const firstOf = new Map([...old, ...unclear].map(([from, to]) => [dates[to], dates[from]]));
+    const moved = new Set([...firstOf].flat());
     const resolve = (date) => {
-      const resolved = resolveDate(date, sentence, day);
+      // "May be moved from January 20" is no past event, so the verb does not set the year.
+      const resolved = resolveDate(date, moved.has(date) ? "" : sentence, day, sent);
+      // "The April 15 deadline is extended to October 15", read in December: both days are next year's.
+      const first = date.y == null && resolved < day && firstOf.has(date) ? resolveDate(firstOf.get(date), "", day, sent) : null;
+      if (first >= day && daysBetween(resolved, first) > JUST_PASSED_DAYS) return addMonths(resolved, 12);
       // Of two readings, the one that is still ahead is the deadline.
-      return date.other && resolved < day && !PAST_EVENT.test(sentence) ? [resolveDate({ ...date, ...date.other }, sentence, day), resolved].sort().pop() : resolved;
+      return date.other && resolved < day && !PAST_EVENT.test(sentence) ? [resolveDate({ ...date, ...date.other }, sentence, day, sent), resolved].sort().pop() : resolved;
     };
+    const written = (date) => sentence.slice(date.index, date.end).replace(/[.,]+$/, "");
+    const notes = new Map();
+    const replace = (from, to, wording) => {
+      if (!from || !to) return;
+      notes.set(to, `${notes.has(to) ? `${notes.get(to)} ` : ""}${replacesNote(wording)}`);
+      ranges.push({ dates: [from, to], shown: to, note: replacesNote(wording), replaces: true });
+    };
+    for (const [from, to] of old) replace(resolve(dates[from]), resolve(dates[to]), written(dates[from]));
+    if (oldBeside.has(at)) replace(resolveDate(oldBeside.get(at), "", day, sent), resolve(dates[0]), oldBeside.get(`${at} text`).replace(/[.,]+$/, ""));
     let joined = null;
     for (const [i, date] of dates.entries()) {
       let resolved = resolve(date);
       if (!resolved) continue;
-      if (isReplaced(sentence, dates, i)) {
+      if (old.has(i) || (i === 0 && droppedHere.has(at))) {
         if (!anchorDates.has(date)) replaced.push(resolved);
         continue;
       }
@@ -1314,36 +1553,55 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
           joined = null;
           continue;
         }
-        if (joined.date > resolved) joined.date = addMonths(joined.date, -12);
-        if (startsFirst(sentence, place.index, place.end)) resolved = joined.date;
-        ranges.push({ dates: [joined.date, resolve(date)], shown: resolved, note: rangeNote(range, resolved !== joined.date) });
+        const pair = [joined.date, resolved];
+        if (joined.unclear) {
+          const [early, late] = [...pair].sort();
+          resolved = early < day ? late : early;
+          ranges.push({ dates: pair, shown: resolved, note: unclearNote(joined.wording, written(date), early < day) });
+        } else {
+          if (joined.date > resolved) pair[0] = joined.date = addMonths(joined.date, -12);
+          // A first day that has passed leaves the last one.
+          if (joined.date >= day && !endsLast(sentence, place.index, place.end, sentences[at - 1])) resolved = joined.date;
+          ranges.push({ dates: pair, shown: resolved, note: rangeNote(range, resolved !== joined.date) });
+        }
         range = ranges.at(-1).note;
         joined = null;
       } else if (!role && !anchorDates.has(date)) {
         const next = dates[i + 1];
         const gap = next ? sentence.slice(date.end, next.index) : "";
-        if (next && !anchorDates.has(next) && (RANGE_GAP.test(gap) || (AND_GAP.test(gap) && BETWEEN.test(sentence.slice(Math.max(0, date.index - 40), date.index))))) {
+        if (unclear.has(i) && !anchorDates.has(next)) {
+          joined = { date: resolved, place: { index: date.index, end: next.end }, unclear: true, wording: written(date) };
+          continue;
+        }
+        if (next && !old.has(i + 1) && !anchorDates.has(next) && !BY_FIRST.test(sentence.slice(0, date.index)) && (RANGE_GAP.test(gap) || (AND_GAP.test(gap) && BETWEEN.test(sentence.slice(Math.max(0, date.index - 40), date.index))))) {
           const between = AND_GAP.test(gap) ? BETWEEN.exec(sentence.slice(0, date.index).slice(-40))[0] : "";
           joined = { date: resolved, place: { index: date.index, end: next.end }, range: (between + sentence.slice(date.index, next.end)).trim().replace(/[.,]+$/, "") };
           continue;
         }
         const week = WEEK_OF.exec(sentence.slice(Math.max(0, date.index - 40), date.index));
-        if (week && !week[1] && !startsFirst(sentence, date.index, date.end)) {
+        if (week && !week[1]) {
           const friday = addDays(resolved, (5 - parseDate(resolved).getUTCDay() + 7) % 7);
-          ranges.push({ dates: [resolved, friday], shown: friday, note: `The email gives "${week[0].trim()} ${sentence.slice(date.index, date.end)}"; this is the Friday of that week.` });
+          const wording = `${week[0].trim()} ${sentence.slice(date.index, date.end)}`;
+          const last = resolved < day || endsLast(sentence, date.index - week[0].trimStart().length, date.end, sentences[at - 1]);
+          ranges.push({ dates: [resolved, friday], shown: last ? friday : resolved, note: last ? `The email gives "${wording}"; this is the Friday of that week.` : rangeNote(wording, false) });
           range = ranges.at(-1).note;
-          resolved = friday;
+          if (last) resolved = friday;
         }
       }
+      if (notes.has(resolved)) range = [range, notes.get(resolved)].filter(Boolean).join(" ");
+      // "By January 20", read on February 3: the reader should know that it was missed.
+      const passed = resolved < day && date.y == null && !role && DEADLINE_CUE.test(sentence.slice(0, date.index)) && !WAS_DUE.test(sentence.slice(0, date.index)) && !PAST_EVENT.test(sentence);
+      if (passed) range = [range, "This date has passed."].filter(Boolean).join(" ");
       mentions.push({
         date: resolved,
+        passed,
         sentence,
         category,
         rule: dateRule,
         amount,
         role,
         range,
-        action: actionTitle(sentence, place),
+        action: nameIt(actionTitle(sentence, place), sentences[at - 1]),
         described: describedTitle(sentence, place),
         // The date a relative phrase counts from ("before you leave on Mar 23") is not a deadline itself.
         anchorOnly: anchorDates.has(date),
@@ -1353,16 +1611,14 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
 
   const end = isoOrNull(programEnd ?? PERSONA.programEnd);
   const trip = isoOrNull(plannedTrip ?? PERSONA.plannedTrip);
-  const derived = derivedItems(mentions, end, day);
+  let derived = derivedItems(mentions, end, day);
   const relative = relativeItems(relatives, mentions, { trip, programEnd: end }, ctx, day);
   // The email's own "two weeks before your trip" replaces the engine's "a few days before the trip" guess.
   if (relative.items.some((item) => item.ruleId === "i20-travel")) {
-    derived.items = derived.items.filter((item) => item.title !== LATE_SIGNATURE_TITLE);
-    derived.count = derived.items.length;
+    derived = derived.filter((item) => item.title !== LATE_SIGNATURE_TITLE);
   }
   const soon = fromToday ? fromTodayItems(input, sentences, relative.placed, ctx, day, letter, doc) : { items: [], starts: [] };
-  derived.count += relative.items.length + soon.items.length;
-  const items = [...derived.items, ...relative.items, ...soon.items];
+  const items = [...derived, ...relative.items, ...soon.items];
   const offers = new Set();
   const hasSignatureAndTrip =
     mentions.some((mention) => mention.role === "signature") &&
@@ -1376,6 +1632,7 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
     if (soon.starts.some((start) => start.date === mention.date && start.sentence === mention.sentence.replace(/\s+/g, " "))) continue;
     const item = buildItem(mention, ctx);
     if (mention.range) item.why += ` ${mention.range}`;
+    if (mention.passed) item.passed = true;
     if (mention.role === "offer") offers.add(item);
     items.push(item);
   }
@@ -1410,7 +1667,7 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
   for (const item of unique) {
     if (/Check this date: /.test(item.why)) continue;
     for (const date of numericDates(item.evidence, letter).filter((d) => d.other)) {
-      const readings = [date, { ...date, ...date.other }].map((d) => resolveDate(d, item.evidence, day)).sort();
+      const readings = [date, { ...date, ...date.other }].map((d) => resolveDate(d, item.evidence, day, sent)).sort();
       if (item.stated && !readings.includes(item.date)) continue;
       item.why = `${item.why} ${orderNote(item.evidence.slice(date.index, date.end), readings)}`;
       break;
@@ -1418,7 +1675,7 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
   }
 
   // A deadline that already passed (last year's tax date, a quoted old date) is not something to plan for.
-  for (let i = unique.length - 1; i >= 0; i--) if (unique[i].date && unique[i].date < day) unique.splice(i, 1);
+  for (let i = unique.length - 1; i >= 0; i--) if (unique[i].date && unique[i].date < day && !unique[i].passed) unique.splice(i, 1);
 
   // A date that isn't known goes last.
   unique.sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999") || a.title.localeCompare(b.title));
@@ -1426,20 +1683,8 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
     item.id = `agent-${index + 1}`;
   });
 
-  const sentenceCount = new Set(mentions.map((mention) => mention.sentence)).size;
-  const grounded = mentions.filter((mention) => mention.rule).length;
-  const critical = unique.filter((item) => item.date && riskOf(item, day) === "critical").length;
-  const plan = planTrace(unique);
-
-  const trace = [
-    `Found ${mentions.length} dates in ${sentenceCount} sentences.`,
-    plan.classify,
-    `Matched ${grounded} of ${mentions.length} dates to official rules.`,
-    derived.count
-      ? `Derived ${derived.count} deadline${derived.count === 1 ? "" : "s"} and flagged ${critical} critical risk${critical === 1 ? "" : "s"}.`
-      : `No derived deadlines; flagged ${critical} critical risk${critical === 1 ? "" : "s"}.`,
-    plan.write,
-  ];
+  const plan = planTrace(unique, day);
+  const trace = [plan.extract, plan.classify, plan.ground, plan.reason, plan.write];
 
   return { items: unique, trace, replaced: replaced.filter((date) => !mentions.some((mention) => mention.date === date)), ranges };
 }
@@ -1533,16 +1778,23 @@ function factsDiffer(found, match) {
   return [...own].some((date) => !profile.has(date)) && [...profile].some((date) => !own.has(date));
 }
 
+// What the server's date check writes after the model's explanation: the date it set, or the card it replaced.
+export const SET_DATE_NOTE = /\s*Rule engine set the date to (\d{4}-\d\d-\d\d) \(model said (\d{4}-\d\d-\d\d)\)\./;
+export const REPLACED_NOTE = /\s*Rule engine replaced the model's "([^"]+)"\.?/;
+
 /**
- * The card the Inbox renders for one result: a matched timeline entry lends its title, date, severity, why and steps
- * (one card, one date). On the same date, an email whose facts differ from the profile's keeps its own why and steps.
+ * The card the Inbox renders for one result: a matched timeline entry lends its title, date, severity, rule, why and
+ * steps (one card, one date). On the same date, an email whose facts differ from the profile's keeps its own why and
+ * steps, unless the rule engine moved the model's date: words that argue for another date never explain this one.
  */
 export function shownItem(found, timeline = []) {
   const match = timelineMatch(found, timeline);
   if (!match) return found;
-  const emailWins = match.date === found.date && Boolean(found.why) && factsDiffer(found, match);
+  const emailWins = match.date === found.date && Boolean(found.why) && !SET_DATE_NOTE.test(found.why) && factsDiffer(found, match);
+  const ruleId = match.cites || match.ruleId || found.ruleId;
   return {
     ...found,
+    ...(ruleId ? { ruleId, source: match.source || RULE_BY_ID[ruleId]?.source } : {}),
     title: match.title,
     date: match.date,
     severity: match.severity || found.severity,
@@ -1553,7 +1805,11 @@ export function shownItem(found, timeline = []) {
 
 /** Results as the Inbox lists them: one card per deadline, keeping the richer result when two land on the same one. */
 export function uniqueShown(found = [], timeline = []) {
-  const list = Array.isArray(found) ? found : [];
+  // A card the rule engine wrote in place of the model's also has the rule's risk.
+  const list = (Array.isArray(found) ? found : []).map((item) => {
+    const rule = REPLACED_NOTE.test(item?.why) && RULE_BY_ID[item.ruleId];
+    return rule ? { ...item, severity: rule.severity } : item;
+  });
   return uniqueRichest(list, (item) => {
     const match = timelineMatch(item, timeline);
     const keys = dedupeKeys(shownItem(item, timeline));
@@ -1584,8 +1840,11 @@ export function addAllPlan(results = [], timeline = [], added = new Set()) {
   return plan;
 }
 
-/** The Classify and Plan trace lines, counted from a final item list. */
-export function planTrace(items = []) {
+const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const isCritical = (item, today) => (today && isoOrNull(item?.date) ? riskOf(item, today) : item?.severity) === "critical";
+
+/** The trace of an offline run, counted from a final item list, so it never disagrees with the cards. */
+export function planTrace(items = [], today) {
   const list = Array.isArray(items) ? items : [];
   const counts = {};
   for (const item of list) counts[item.category || "other"] = (counts[item.category || "other"] || 0) + 1;
@@ -1596,32 +1855,53 @@ export function planTrace(items = []) {
   const steps = list.reduce((total, item) => total + (Array.isArray(item.steps) ? item.steps.length : 0), 0);
   const undated = list.filter((item) => item.counted).length;
   const dated = list.length - undated;
+  const derived = list.filter((item) => item.date && !item.stated).length;
+  const critical = count(list.filter((item) => isCritical(item, today)).length, "critical risk");
   return {
+    extract: `Found ${count(list.length, "deadline")}.`,
+    ground: `Matched ${list.filter((item) => item.ruleId).length} of ${count(list.length, "deadline")} to official rules.`,
+    reason: derived ? `Derived ${count(derived, "deadline")} and flagged ${critical}.` : `No derived deadlines; flagged ${critical}.`,
     classify: list.length
       ? `Classified ${dated} dated obligation${dated === 1 ? "" : "s"}${undated ? ` and ${undated} with no known date` : ""}: ${summary}.`
       : "No dated obligations to classify.",
-    write: `Wrote ${steps} step${steps === 1 ? "" : "s"} across ${list.length} item${list.length === 1 ? "" : "s"} and sorted them by date.`,
+    write: `Wrote ${count(steps, "step")} across ${count(list.length, "item")} and sorted them by date.`,
   };
 }
 
-const PLAN_LINE = /^Wrote \d+ steps? across \d+ items? and sorted them by date\./;
-const CLASSIFY_LINE = /^(Classified \d+ dated obligations?(?: and \d+ with no known date)?: [^.]*\.|No dated obligations to classify\.)/;
+// One pattern per trace line. The browser's own lines are recounted; a model's line doesn't match and stays.
+const TRACE_LINES = [
+  ["extract", /^Found \d+ deadlines?\./],
+  ["classify", /^(?:Classified \d+ dated obligations?(?: and \d+ with no known date)?: [^.]*\.|No dated obligations to classify\.)/],
+  ["ground", /^Matched \d+ of \d+ deadlines? to official rules\./],
+  ["reason", /^(?:Derived \d+ deadlines? and|No derived deadlines;) flagged \d+ critical risks?\./],
+  ["write", /^Wrote \d+ steps? across \d+ items? and sorted them by date\./],
+];
 
-const CRITICAL_COUNT = /flagged \d+ critical risks?/;
+/** Recount an offline trace from the cards actually shown. Any note after a line (like "Ran offline…") is kept. */
+export function retraceForShown(trace = [], shown = [], today) {
+  const plan = planTrace(shown, today);
+  return trace.map((line, i) => {
+    const [part, pattern] = TRACE_LINES[i] || [];
+    return pattern ? String(line ?? "").replace(pattern, () => plan[part]) : String(line ?? "");
+  });
+}
 
 /**
- * Recount an offline trace from the cards actually shown. Any note after a line (like "Ran offline…") is kept. With
- * today, the critical count is the number of cards labeled Critical on that day.
+ * The trace of a model's answer, live or recorded, as the Inbox shows it. When the rule engine moved one of its dates,
+ * the model's Reason and Plan lines argue for the date that was wrong, so the rule engine's finding takes their place.
  */
-export function retraceForShown(trace = [], shown = [], today) {
-  const plan = planTrace(shown);
-  const critical = shown.filter((item) => (today && isoOrNull(item?.date) ? riskOf(item, today) : item?.severity) === "critical").length;
+export function checkedTrace(trace = [], found = [], timeline = [], today) {
+  const moved = found.filter((item) => SET_DATE_NOTE.test(item?.why));
+  if (!moved.length) return trace;
+  const shown = found.map((item) => shownItem(item, timeline));
+  const findings = moved.map((item) => {
+    const card = shownItem(item, timeline);
+    return `${card.title}: ${card.date}. ${String(card.why).replace(SET_DATE_NOTE, "").trim()}`;
+  });
+  const [rejected = ""] = /Rule engine rejected \d+ items? .*$/.exec(trace[3] || "") || [];
   return trace.map((line, i) => {
-    const text = String(line ?? "");
-    if (i === 1 && CLASSIFY_LINE.test(text)) return text.replace(CLASSIFY_LINE, plan.classify);
-    if (i === 3 && CRITICAL_COUNT.test(text)) return text.replace(CRITICAL_COUNT, `flagged ${critical} critical risk${critical === 1 ? "" : "s"}`);
-    if (i === 4 && PLAN_LINE.test(text)) return text.replace(PLAN_LINE, plan.write);
-    return text;
+    if (i === 3) return [`The rule engine corrected ${count(moved.length, "date")} the model gave.`, ...findings, rejected].filter(Boolean).join(" ");
+    return i === 4 ? planTrace(shown, today).write : line;
   });
 }
 

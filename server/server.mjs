@@ -1148,9 +1148,14 @@ function bestMatch(item, candidates, strict) {
   return strict && overlap(best) < 1 ? null : best;
 }
 
-function redate(item, date) {
+// `finding` is the rule engine's own card for the new date. The model explained the date it gave, so its words go too.
+function redate(item, date, finding) {
   const modelDate = item.date;
   item.date = date;
+  if (finding?.why) {
+    Object.assign(item, { why: finding.why, ...(finding.steps?.length ? { steps: finding.steps } : {}) });
+    if (datesIn(item.title).length) item.title = finding.title;
+  }
   item.why = `${item.why || ""} Rule engine set the date to ${date} (model said ${modelDate}).`.trim();
 }
 
@@ -1227,7 +1232,7 @@ async function crossCheckDates(items, message, today) {
     if (ownDate) return false;
     const best = bestMatch(item, peers, true);
     if (!best || best.date < today) return false;
-    redate(item, best.date);
+    redate(item, best.date, best);
     return true;
   };
   // 2. The rule engine's dates for the student's profile: a rule it derives always gets the engine's date.
@@ -1236,7 +1241,7 @@ async function crossCheckDates(items, message, today) {
     if (!item.ruleId || !own.length) return false;
     const best = bestMatch(item, own, false);
     if (best.date === item.date) item.dateChecked = true;
-    else redate(item, best.date);
+    else redate(item, best.date, best);
     return true;
   };
   // 3. Anything else must carry a date the email states, or one its relative wording ("within 30 days") allows.
@@ -1273,12 +1278,18 @@ async function crossCheckDates(items, message, today) {
     if (item.date !== range.shown) redate(item, range.shown);
     addNote(item, range.note);
   };
+  // The model may give both the old date and the new one: one item is enough.
+  const givenTwice = (item) => ranges.some((r) => r.replaces && r.dates.includes(item.date) && item.date !== r.shown && !offlineDates.has(item.date) && items.some((other) => other !== item && other.date === r.shown));
 
   const kept = [];
   let rejected = 0;
   for (const item of items) {
-    settleRange(item);
-    if (fromEmail(item) || fromProfile(item) || fromText(item) || fromElsewhere(item)) {
+    const twice = givenTwice(item);
+    if (!twice) settleRange(item);
+    if (twice) {
+      rejected += 1;
+      noteAi("agent", "corrected");
+    } else if (fromEmail(item) || fromProfile(item) || fromText(item) || fromElsewhere(item)) {
       markUnclear(item);
       kept.push(item);
     } else {

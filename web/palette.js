@@ -166,6 +166,7 @@ function toggleTheme() {
 
 const COMMANDS = [
   { label: "Go to Today", hint: "↵", group: "Navigate", run: () => goTo("#today") },
+  { label: "Go to Calendar", hint: "↵", group: "Navigate", run: () => goTo("#calendar") },
   { label: "Go to My Documents", hint: "↵", group: "Navigate", run: () => goTo("#docs") },
   { label: "Go to Travel check", hint: "↵", group: "Navigate", run: () => goTo("#travel") },
   { label: "Go to Agent Inbox", hint: "↵", group: "Navigate", run: () => goTo("#inbox") },

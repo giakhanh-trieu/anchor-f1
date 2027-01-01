@@ -7,7 +7,8 @@ import {
   statusShield,
   tripAfterProgramEnd,
 } from "../web/engine/rules-engine.js";
-import { PERSONA } from "../web/data/persona.js";
+import { DEMO_TODAY, DOCUMENTS, PERSONA, SEED_ITEMS } from "../web/data/persona.js";
+import { documentItems } from "../web/engine/documents.js";
 
 const TODAY = "2026-12-04";
 const PROFILE = { ...PERSONA, moveDate: "2026-12-02", plannedReturn: "2027-01-12" };
@@ -103,6 +104,7 @@ test("statusShield scores 0-100 and drops when an overdue critical item is added
     id: "test-overdue",
     title: "Overdue critical item",
     date: "2026-12-01",
+    category: "immigration",
     severity: "critical",
   };
   const lowered = statusShield([...derived, overdue], TODAY);
@@ -140,4 +142,54 @@ test("tripAfterProgramEnd: warns only when the trip comes back after the program
   assert.equal(tripAfterProgramEnd({ programEnd: "", tripReturn: "2027-01-12" }), false);
   assert.equal(tripAfterProgramEnd({ programEnd: "2027-01-11" }), false);
   assert.equal(tripAfterProgramEnd({}), false);
+});
+
+/* ---------- the score is its list ---------- */
+
+const DEMO_ITEMS = [
+  ...SEED_ITEMS,
+  ...deriveDeadlines(
+    { ...PERSONA, moveDate: "2026-12-02", programEnd: DOCUMENTS.i20.programEnd, i20TravelSigned: DOCUMENTS.i20.travelSigned, plannedTrip: DOCUMENTS.trip.depart, plannedReturn: DOCUMENTS.trip.return },
+    DEMO_TODAY,
+  ),
+  ...documentItems(structuredClone(DOCUMENTS), DEMO_TODAY),
+];
+
+test("statusShield: for every set of open demo items the score is 100 minus the penalties it lists", () => {
+  const counted = DEMO_ITEMS.filter((item) => item.ruleId || item.category === "immigration");
+  const other = DEMO_ITEMS.filter((item) => !counted.includes(item));
+  assert.ok(counted.length >= 8 && counted.length <= 16 && other.length >= 3, `${counted.length} and ${other.length}`);
+  for (let mask = 0; mask < 2 ** counted.length; mask++) {
+    const open = counted.filter((_, i) => mask & (1 << i));
+    const { score, reasons } = statusShield([...open, ...other], DEMO_TODAY);
+    const sum = reasons.reduce((n, reason) => n + reason.penalty, 0);
+    if (score !== 100 - sum || score < 0 || reasons.some((reason) => !Number.isInteger(reason.penalty) || !open.some((item) => item.id === reason.id)))
+      assert.fail(`score ${score}, penalties ${sum}: ${open.map((item) => item.id).join(", ")}`);
+  }
+});
+
+test("statusShield: finishing an item gives back exactly the points it shows, and money or scholarships cost none", () => {
+  const { score, reasons } = statusShield(DEMO_ITEMS, DEMO_TODAY);
+  assert.equal(score, 36);
+  for (const reason of reasons) {
+    const after = statusShield(DEMO_ITEMS.map((item) => ({ ...item, done: item.id === reason.id })), DEMO_TODAY);
+    assert.equal(after.score, score + reason.penalty, reason.title);
+  }
+  for (const category of ["money", "scholarship"]) {
+    assert.deepEqual(statusShield([{ id: "x", title: "Essay", date: DEMO_TODAY, severity: "critical", category }], DEMO_TODAY), { score: 100, reasons: [] });
+  }
+});
+
+test("statusShield stops at zero, and the list still adds up", () => {
+  const many = Array.from({ length: 9 }, (_, i) => ({ id: `late-${i}`, title: "Late report", date: "2026-12-01", severity: "critical", category: "immigration" }));
+  const { score, reasons } = statusShield(many, DEMO_TODAY);
+  assert.equal(score, 0);
+  assert.equal(reasons.reduce((n, reason) => n + reason.penalty, 0), 100);
+});
+
+test("a signature due today says to ask today, not ten business days ahead", () => {
+  const item = DEMO_ITEMS.find((entry) => entry.id === "rule-travel-sig");
+  assert.equal(item.date, DEMO_TODAY);
+  assert.match(item.steps[0], /today$/);
+  assert.doesNotMatch(item.steps.join(" "), /10 business days/);
 });

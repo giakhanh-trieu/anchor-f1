@@ -289,4 +289,23 @@ Tests: 235, all passing (`npm test`).
 - **Filter and Chinese.** A saved card without a category has its own "Other" filter. The agent's steps, the remaining
   explanations and the titles the app writes are translated.
 
-Tests: 314, all passing (`npm test`).
+**Earlier date under doubt.** A later date is shown only when the sentence proves it.
+
+- "The April 15 deadline can be extended to October 15" shows April 15 and quotes both dates; "has been extended" shows
+  October 15 and quotes the one it replaces.
+- "Jury service from March 8 to March 12" shows March 8. A range shows its last day only when the reader acts within it
+  ("applications are accepted February 8-12"). "Due Feb 12 - 20 points" is February 12.
+- A day that has just passed is no longer shown a year ahead. Dates cut inside their numbers, dates with a time stamp and
+  mail quoted with "|" are read.
+- A day that asks nothing of the reader has a card that says so.
+
+**Cards, pages and wording.**
+
+- When the rule engine overrules the model, the card's text and the trace come from the rule engine. A rule badge needs a
+  sentence the rule is about.
+- The Status Shield equals 100 minus the penalties it lists.
+- The public site says which parts are recorded runs and which are read by code in the browser. The Watcher shows the
+  date of its saved scan.
+- No page scrolls sideways at 390 or 360 px, and the remaining English lines of the Chinese interface are translated.
+
+Tests: 345, all passing (`npm test`).

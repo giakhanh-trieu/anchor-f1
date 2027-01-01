@@ -25,7 +25,7 @@ const LIMIT = "within|in|inside(?: of)?|(?:no|not) (?:later|more) than|less than
 const GAP_STOP = "an?|the|this|that|last|past|next|per|each|every|of|in|on|at|to|for|and|or|is|are|by|with|from|within|after|before";
 const GAP_WORD = `(?!(?:${GAP_STOP}|${SMALL}|hundred|few|several|couple)\\b)[a-z-]+`;
 const SPAN = new RegExp(
-  `(?<!\\d[.,]|[$\u20ac\u00a3])\\b(?:(${LIMIT}|(?:[\\w'\u2019]+ )?(?:has|have)(?: got)?|[\\w]+['\u2019]ve(?: got)?) )?` +
+  `(?<!\\d[.,]|[$\u20ac\u00a3]|\\d{4}[-\u2013/])\\b(?:(${LIMIT}|(?:[\\w'\u2019]+ )?(?:has|have)(?: got)?|[\\w]+['\u2019]ve(?: got)?) )?` +
     `(?:${ABOUT} )?(?:(?:the|this|that|your|our|an?(?= \\d)) )?(?:(next|following|coming|first) )?(?:${ABOUT} )?` +
     `(?:(${COUNT})(?: ?\\(${COUNT}\\))?(?: ?(?:[-\u2010-\u2014]|to|or) ?(${COUNT}))?\\+?(?: or (?:fewer|less))?([ \u2010\u2011-]?)((?:${GAP_WORD} ){0,2}))?` +
     `(hour|hr|weekday|day|night|week|wk|fortnight|month|mo|year|yr)s?\\b`,
@@ -267,7 +267,8 @@ const toSunday = (today) => (7 - parseDate(today).getUTCDay()) % 7;
 const UNTIL = "(?:by|before|until|on|due(?: on| by)?|(?:no|not) later than|on or before)";
 const HOUR = "(?:noon|midnight|\\d{1,2}(?::\\d\\d)? ?[ap]\\.?m(?:\\.|\\b(?!\\.))|(?:the )?(?:end|close) of (?:the |this )?(?:business day|day|business(?! day))\\b|(?:EOD|COB)\\b)";
 // "5 pm on January 15", "noon tomorrow", "Friday by noon": the day beside the hour is the deadline, not today.
-const DAY_AHEAD = `(?!,?(?: on| of)? (?:tomorrow|tonight|today|next|(?:this )?${WEEKDAY}|${MONTH} \\d|(?:jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\\.? \\d|\\d|the (?:\\d|day|first|last)))`;
+const ZONE = "(?: \\(?(?:[ECMP][SD]?T|GMT|UTC|CET|(?:eastern|central|mountain|pacific|local)|[a-z]+(?= (?:(?:standard|daylight) )?time))(?: (?:(?:standard|daylight) )?time)?\\)?)?";
+const DAY_AHEAD = `(?!${ZONE},?(?: on| of)? (?:tomorrow|tonight|today|next|(?:this )?${WEEKDAY}|${MONTH} \\d|(?:jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\\.? \\d|\\d|the (?:\\d|day|first|last)))`;
 const DAY_BEHIND = `(?<!(?:tomorrow|${WEEKDAY}|${MONTH} \\d{1,2}|(?:jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\\.? \\d{1,2}|\\d(?:st|nd|rd|th)|\\d/\\d{1,2}|, \\d{4}),? (?:at |by |before )?)`;
 // [wording, today => first date, last date and, when it is another one, the date to show]
 const NAMED = [
@@ -305,6 +306,8 @@ const BY_EVENT = new RegExp(
     `|the ${WEEKDAY} (?:after|following|before|of) |(?:in|during) the (?:first|second|third|fourth|last) week of\\b|(?:by|before|in|during|until|due) (?:the )?week (?:\\d{1,2}|${ONES.slice(0, 16).reverse().join("|")})\\b|the (?:day|week|month|morning) (?:after|following|before|of(?! ${MONTH})|your|you|when|that|the|we|it)\\b|${UNTIL} ${WEEKDAY},? (?:(?:of|after|following|preceding) |before (?!${HOUR})))[^.,;:!?()\\n]{0,50}(?!\\w)`,
   "gi",
 );
+
+const MONTH_IN_PASSING = new RegExp(`^(?:in|early|late|mid) ?-?${MONTH}\\b`, "i");
 
 /* ---------- Spanish, Vietnamese and Chinese ---------- */
 
@@ -537,6 +540,8 @@ export function relativeDeadlines(text, today) {
     const start = stops[at];
     if (spots.some(([a]) => a >= start && a < stops[at + 1]) || datesIn(match[0]).length) continue;
     if (!mine(place, { named: true, opener: "", phrase: match[0] })) continue;
+    // "We send the bill in July" is a month in passing, unless the clause tells the reader to act in it.
+    if (MONTH_IN_PASSING.test(match[0]) && !readerActs(place.before, match[0], place.after, place.sentence)) continue;
     const wording = match[0].trimEnd();
     if (DAY_OF_DATE.test(wording) && datesIn(wording.slice(-9) + place.after.slice(0, 20)).length) continue; // "no later than Friday, January 8", "end of day Jan. 8"
     elsewhere.push({ index: match.index, end: match.index + wording.length, core: wording.toLowerCase(), limit: true, sure: false, wording });

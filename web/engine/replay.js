@@ -82,12 +82,12 @@ export function recordedTime(iso) {
   return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" }).replace(/\s+/g, " ");
 }
 
-/** "Recorded live run · Qoder MiniMax-M4 · 31 s · Dec 8", with { time: true } "… · Dec 8, 3:14 AM". */
+/** "Recorded run · Qoder MiniMax-M4 · 31 s · Dec 8", with { time: true } "… · Dec 8, 3:14 AM". */
 export function recordedLabel(recorded, model = "MiniMax-M4", { time = false } = {}) {
   const secs = Math.max(1, Math.round((Number(recorded?.ms) || 0) / 1000));
   const day = recordedDay(recorded?.at);
   const clock = time && day ? recordedTime(recorded?.at) : "";
-  return `Recorded live run · Qoder ${model || "MiniMax-M4"} · ${secs} s${day ? ` · ${day}${clock ? `, ${clock}` : ""}` : ""}`;
+  return `Recorded run · Qoder ${model || "MiniMax-M4"} · ${secs} s${day ? ` · ${day}${clock ? `, ${clock}` : ""}` : ""}`;
 }
 
 export const RECORDED_TITLE =
