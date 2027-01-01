@@ -65,6 +65,8 @@ export const NOT_FOR_YOU = [
   ["The judge vacated the order that extended your deadline from February 22 to March 22.", "2027-02-22", "March 22"],
   ["We take back our email that moved the fee from February 19 to March 5.", "2027-02-19", "March 5"],
   ["The quiz was moved from February 16 to February 23, but it is back on the 16th.", "2027-02-16", "February 23"],
+  ["We told you the exam moved from February 16 to February 23. It did not.", "2027-02-16", "February 23"],
+  ["Your due date was changed from February 20 to March 20 and then changed back.", "2027-02-20", "March 20"],
 ];
 
 // A change that is told as done, whoever did it and in whatever verb. [text, the new date, the old one]
@@ -85,6 +87,12 @@ export const DONE_CHANGES = [
   ["Your shuttle orientation shifts from February 13 to February 20.", "2027-02-20", "February 13"],
   ["The essay due February 9 is now due February 16.", "2027-02-16", "February 9"],
   ["Your new court date is April 19, 2027. The March 15 date was vacated.", "2027-04-19", "March 15"],
+  ["With apologies, your visit was moved from February 9 to February 16.", "2027-02-16", "February 9"],
+  ["With the new schedule, your exam was moved from February 9 to February 16.", "2027-02-16", "February 9"],
+  ["The quiz moves from February 9 to February 16 for everyone.", "2027-02-16", "February 9"],
+  ["The clinic had its floors painted, so your visit was moved from February 9 to February 16.", "2027-02-16", "February 9"],
+  ["Your appointment on February 9 at the clinic was moved to February 23.", "2027-02-23", "February 9"],
+  ["The February 12 deadline for the grant was extended to March 12.", "2027-03-12", "February 12"],
 ];
 
 // The same verbs as an offer, a condition or a plan: the first date, and a note that quotes both. [text, date, the other one]
@@ -118,18 +126,73 @@ export const NEXT_ROUND = [
   ["The upcoming deadline is January 20.", "2027-01-20", "2028-01-20"],
   ["Applications for this coming winter are due by December 15.", "2026-12-15", "2027-12-15"],
   ["Apply by December 15 for next winter's program.", "2026-12-15", "2027-12-15"],
-  ["For spring 2028 admission, apply by January 15.", "2027-01-15", "2028-01-15"],
-  ["File again no later than January 30 of next year.", "2027-01-30", "2028-01-30"],
+  ["Fall 2027 housing applications are due January 15.", "2027-01-15", "2028-01-15"],
   ["The deadline is March 1 of next year.", "2028-03-01"],
   ["Early action applications are due October 15 and regular ones January 5.", "2027-01-05 2027-10-15", "2028-01-05"],
   ["Upcoming deadlines: October 15, January 15, and March 15.", "2027-01-15 2027-03-15 2027-10-15", "2028-01-15"],
-  ["Your next rent payment is due February 1.", "2027-02-01", "2028-02-01"],
-  ["Your next tuition installment is due January 29. Pay online to keep your classes.", "2027-01-29", "2028-01-29"],
+  ["Your next rent payment is due February 1.", "2027-02-01", "2027-03-01"],
+  ["Your next tuition installment is due January 29. Pay online to keep your classes.", "2027-01-29", "2027-02-28"],
+  ["Your upcoming car payment of $210 is due January 30.", "2027-01-30", "2027-02-28"],
+  ["Rent of $875 is due February 1 each month.", "2027-02-01", "2027-03-01"],
+  ["Your personal statement is due January 25.", "2027-01-25", "2028-01-25"],
   ["This is a reminder that your next immigration hearing is on February 2 at 9 a.m.", "2027-02-02", "2028-02-02"],
   ["Pay the deposit by January 31 for next summer's housing.", "2027-01-31", "2028-01-31"],
-  ["Sent: January 25, 2027\n\nYour next rent payment is due February 1.", "2027-02-01", "2028-02-01"],
+  ["Sent: January 25, 2027\n\nYour next rent payment is due February 1.", "2027-02-01", "2027-03-01"],
+  ["Please send the signed form by the end of January.", "2027-01-31", "2028-01-31"],
+  ["Your report is due at the beginning of January.", "2027-01-01", "2028-01-01"],
+  ["Cancel your plan by New Year's Day.", "2027-01-01", "2028-01-01"],
+  ["Respond to the records request by November 12.", "2026-11-12", "2027-11-12"],
   ["The next census date is January 30.", "2027-01-30", "2028-01-30"],
   ["Your next payment is due February 9.", "2027-02-09"],
+];
+
+// A day that the email itself puts in the year ahead. The third entry is the passed day that the note names.
+export const NEXT_YEAR = [
+  ["File again no later than January 30 of next year.", "2028-01-30"],
+  ["Your lease ends January 31 next year.", "2028-01-31"],
+  ["Send the form by the end of January next year.", "2028-01-31"],
+  ["Send the form by the end of January 2028.", "2028-01-31"],
+  ["For spring 2028 admission, apply by January 15.", "2028-01-15", "2027-01-15"],
+  ["Next year's fee is due January 15.", "2028-01-15", "2027-01-15"],
+  ["Renew your license every year by January 10.", "2028-01-10", "2027-01-10"],
+  ["The membership fee is due each January 5.", "2028-01-05", "2027-01-05"],
+  ["The form is due November 1.", "2027-11-01", "2026-11-01"],
+  ["The form is due July 1.", "2027-07-01"],
+];
+
+// Told as gone: no later day, however long ago it was. [text, the card's day if there is one]
+export const TOLD_AS_GONE = [
+  ["Your appeal was due November 25.", ""],
+  ["Your appeal was due September 20.", ""],
+  ["Your tuition is overdue since December 1.", "2026-12-01"],
+  ["Your tuition has been overdue since April 20.", "2026-04-20"],
+  ["You missed the October 9 deadline, so call us.", "2026-10-09"],
+  ["Your dispute letter had to reach us by September 18.", "2026-09-18"],
+  ["I missed the December 15 deadline because I was traveling.", ""],
+  ["If you missed the January 20 session, watch the video.", ""],
+  ["We met your family on October 12.", ""],
+];
+
+// An act before an event that has moved keeps its own deadline. [text, date]
+export const MOVED_EVENT = [
+  ["Reserve a spot by February 13 for the talk rescheduled to February 27.", "2027-02-13"],
+  ["RSVP by February 9 to the dinner moved to February 20.", "2027-02-09"],
+  ["Pay before February 12 for the class postponed to March 1.", "2027-02-12"],
+  ["Submit questions by February 10 for our hearing continued to March 10.", "2027-02-10"],
+  ["Register February 11 for the workshop moved to March 6.", "2027-02-11"],
+];
+
+// One duty that is named twice has the earlier day in the note of the later one. [text, later day, the earlier one]
+export const SAME_DUTY = [
+  ["February 15 is no longer your due date, February 22 is.", "2027-02-22", "February 15"],
+  ["We had set the hearing for February 16, but it will be held on March 2.", "2027-03-02", "February 16"],
+  ["Submit the form by February 26 (the old form said February 12).", "2027-02-26", "February 12"],
+  ["Your visit on February 11 is off, and your visit is on February 25.", "2027-02-25", "February 11"],
+  ["The quiz will not be on February 17 but on February 24.", "2027-02-24", "February 17"],
+  ["Pay the bill by February 12, sorry, by February 19.", "2027-02-19", "February 12"],
+  ["Your interview was February 9; Ms. Hall can only see you on February 23, so come then.", "2027-02-23", "February 9"],
+  ["Pay the fine by February 11, or by March 11 at the latest.", "2027-03-11", "February 11"],
+  ["Your lease signing is on February 20, a week later than February 13.", "2027-02-20", "February 13"],
 ];
 
 // The first day of something that is attended, and the last day of a time to act in or of a validity. [text, date, "first" or "last"]

@@ -433,7 +433,28 @@ test("server: a day counted a year from one that has just passed is not moved ba
   const rent = "Your next rent payment is due December 10.";
   const [late] = await agentOn29(rent, { date: "2027-12-10", evidence: rent });
   assert.equal(late.date, "2026-12-10");
-  assert.match(late.why, /This date has passed\. If the email means next year, it is 2027-12-10\.$/);
+  assert.match(late.why, /This date has passed\. If this is a monthly payment, the next one is 2027-01-10\.$/);
+});
+
+test("server: the year of a model's date holds only when the email gives it", async () => {
+  // [text, the model's date, the card's date, what its note says]
+  for (const [text, given, date, note] of [
+    ["Rent for your one-year lease is due December 1.", "2027-12-01", "2026-12-01", "the next one is 2027-01-01."],
+    ["Pay $40 for a year of parking by December 20.", "2027-12-20", "2026-12-20", "it is 2027-12-20."],
+    ["Your interview is December 20. The visa is good for one year.", "2027-12-20", "2026-12-20", "it is 2027-12-20."],
+    ["Send the form by the end of November.", "2027-11-30", "2026-11-30", "it is 2027-11-30."],
+    ["Send the form by the end of November.", "2027-11-26", "2026-11-30", "it is 2027-11-30."],
+    ["Send the form by the end of November.", "2026-11-30", "2026-11-30", ""],
+    ["Your appeal was due September 25.", "2027-09-25", "2026-09-25", "This date has passed."],
+    ["File again no later than December 20 of next year.", "2027-12-20", "2027-12-20", ""],
+    ["Renew your license every year by December 10.", "2027-12-10", "2027-12-10", "it can also mean 2026-12-10."],
+    ["Fall 2028 graduate applications close December 15.", "2027-12-15", "2027-12-15", "it can also mean 2026-12-15."],
+    ["The form is due September 20.", "2027-09-20", "2027-09-20", "it can also mean 2026-09-20."],
+  ]) {
+    const [card] = await agentOn29(text, { date: given, evidence: text });
+    assert.equal(card?.date, date, text);
+    assert.ok(note ? card.why.endsWith(note) : !/has passed|can also mean/.test(card.why), `${text} ${card.why}`);
+  }
 });
 
 // The model's items for one email that has no other deadline in it, read on December 29, 2026.

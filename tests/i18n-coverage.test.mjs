@@ -111,6 +111,9 @@ test("i18n: lines built around a value are Chinese too", () => {
     "Spring tuition installment: $7,650",
     "Date in the email",
     "This date has passed. If the email means next year, it is 2028-02-01.",
+    "This date has passed. If this is a monthly payment, the next one is 2027-03-01.",
+    "This date has passed.",
+    "Check this date: the email gives no year, so it can also mean 2026-11-01.",
     "The email mentions this date. No request to you was found in that sentence, so read it yourself.",
     // The email's own wording in quotes stays as it was written.
     'Check this date: the email gives "4/15" and "10/15"; this is the earlier one.',

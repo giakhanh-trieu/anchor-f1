@@ -334,7 +334,7 @@ export const UNUSUAL = [
   ["Reply by Friday 5 pm.", "2027-01-01", "exact"],
   ["Drop the class by the fifteenth.", "2027-01-15", "exact"],
   ["Payment due by the last day of the month.", "2026-12-31", "exact"],
-  ["Register by Christmas.", "2027-12-25", "exact"],
+  ["Register by Christmas.", "2026-12-25", "exact"],
   ["Sube los documentos a más tardar el viernes.", "2027-01-01", "note"],
   ["Pague antes del 5 de febrero o perderá el apartamento.", "2027-02-05", "exact"],
   ["Responda en un plazo de quince días.", "2027-01-13", "exact"],

@@ -32,7 +32,9 @@ const FORMATS = [
   ({ y, m, d }, year) => (year ? `${m}/${d}/${y}` : `${LONG[m - 1].slice(0, 3)} ${d}`),
 ];
 
-// {a} to {d} are dates and {x} and {y} two subjects. `done` marks a change that the sentence tells as a fact.
+// {a} to {d} are dates and {x} and {y} two subjects. `done` marks a change that the sentence tells as a fact, `same` one
+// duty that is named twice, `apart` two duties, `past` a day that is told as gone and `named` a day that the email puts
+// in next year. {e} is the edge of a month ("the end of January") and {o} a day up to eleven months back.
 const TEMPLATES = [
   { kind: "done", done: true, text: "The {x} has been moved from {a} to {b}." },
   { kind: "done", done: true, text: "We extended the {x} deadline from {a} to {b}." },
@@ -65,7 +67,48 @@ const TEMPLATES = [
   { kind: "next", ahead: true, text: "Your next {x} is due {a} and the one after is due {b}." },
   { kind: "next", text: "The early {x} is due {b} and regular ones {a}." },
   { kind: "next", text: "The next {x} is on {a}, so bring this notice." },
+  { kind: "apart", apart: true, text: "The {x} is due {a}, and the {y} is due {b}." },
+  { kind: "apart", apart: true, text: "Send the {x} by {a}, then the {y} by {b}." },
+  { kind: "same", same: true, text: "{a} is no longer the {x} date, {b} is." },
+  { kind: "same", same: true, text: "We had set the {x} for {a}, but it will be on {b}." },
+  { kind: "same", same: true, text: "The {x} will not be on {a} but on {b}." },
+  { kind: "same", same: true, text: "Send the {x} by {a}, sorry, by {b}." },
+  { kind: "same", same: true, text: "Your {x} on {a} is off, and your {x} is on {b}." },
+  { kind: "same", same: true, text: "The {x} was due {a}; the office can only take it on {b}." },
+  { kind: "event", keeps: true, text: "Sign up by {a} for the {x} rescheduled to {b}." },
+  { kind: "event", keeps: true, text: "Send your questions before {a} to the {x} moved to {b}." },
+  { kind: "edge", ahead: true, text: "Please send the {x} by {e}." },
+  { kind: "edge", ahead: true, text: "You must return the {x} before {e}." },
+  { kind: "past", past: true, text: "Your {x} was due {o}." },
+  { kind: "past", past: true, text: "Your {x} is overdue since {o}." },
+  { kind: "past", past: true, text: "You missed the {o} deadline for the {x}." },
+  { kind: "year", ahead: true, text: "The {x} for your one-year lease is due by {a}." },
+  { kind: "year", ahead: true, text: "Pay for a year of the {x} by {a}." },
+  { kind: "named", named: true, text: "The {x} is due by {e} of next year." },
+  { kind: "named", named: true, text: "The {x} is due by {a} of next year." },
+  { kind: "far", text: "Please send the {x} by {o}." },
 ];
+const MONTHLY = /rent|installment/;
+// A day this far back is a few days late, and a day up to half a year back can still be the one that is meant.
+const JUST_PASSED = 92;
+const HALF_YEAR = 183;
+const yearOn = (iso) => monthsOn(iso, 12);
+const EDGES = [
+  ["the end of", (y, m) => new Date(Date.UTC(y, m, 0))],
+  ["the last day of", (y, m) => new Date(Date.UTC(y, m, 0))],
+  ["the beginning of", (y, m) => new Date(Date.UTC(y, m - 1, 1))],
+  ["the first of", (y, m) => new Date(Date.UTC(y, m - 1, 1))],
+];
+/** An edge of one of the last three months or the next two, and the same edge a year on. */
+function edgeOf(random, today, used) {
+  const [words, dayOf] = random.pick(EDGES);
+  const [y, m] = today.split("-").map(Number);
+  const month = new Date(Date.UTC(y, m - 1 + random.int(5) - 2, 1));
+  const at = (years) => dayOf(month.getUTCFullYear() + years, month.getUTCMonth() + 1).toISOString().slice(0, 10);
+  if (used.has(at(0).slice(5))) return edgeOf(random, today, used);
+  used.add(at(0).slice(5));
+  return { iso: at(0), next: at(1), year: false, wording: `${words} ${LONG[month.getUTCMonth()]}` };
+}
 const SUBJECTS = ["lab report", "rent payment", "essay", "insurance form", "exam", "deposit", "hearing", "tuition installment", "appointment"];
 
 /** One sentence, the day it is read on, and its dates with the days they can mean. */
@@ -78,9 +121,18 @@ function build(random, today, used) {
   const first = random.int(2) ? -1 - random.int(60) : 1 + random.int(40);
   let offset = first;
   const dates = {};
+  if (template.text.includes("{e}")) dates.e = edgeOf(random, today, used);
+  if (template.text.includes("{o}")) {
+    let iso = addDays(today, -1 - random.int(template.past && !template.text.includes("was due") ? 330 : HALF_YEAR - 30));
+    while (used.has(iso.slice(5)) || iso.endsWith("02-29")) iso = addDays(iso, -1);
+    used.add(iso.slice(5));
+    const [y, m, d] = iso.split("-").map(Number);
+    dates.o = { iso, year: false, wording: format({ y, m, d }, false) };
+  }
   for (const slot of "abcd") {
     if (!template.text.includes(`{${slot}}`)) continue;
-    while (used.has(addDays(today, offset).slice(5))) offset += 1;
+    // February 29 has no such day a year on.
+    while (used.has(addDays(today, offset).slice(5)) || addDays(today, offset).endsWith("02-29")) offset += 1;
     const iso = addDays(today, offset);
     used.add(iso.slice(5));
     const [y, m, d] = iso.split("-").map(Number);
@@ -90,28 +142,48 @@ function build(random, today, used) {
     dates[slot] = { iso, year, wording: plain({ y, m, d }, year) };
     offset += 3 + random.int(24);
   }
-  const text = template.text.replace(/\{([a-d])\}/g, (_, slot) => dates[slot].wording).replace("{x}", subject).replace("{y}", other);
-  return { ...template, text: text.charAt(0).toUpperCase() + text.slice(1), dates: Object.values(dates) };
+  // "January 20, 2027 of next year" says nothing.
+  if (template.named && dates.a?.year) return build(random, today, used);
+  const text = template.text.replace(/\{([a-eo])\}/g, (_, slot) => dates[slot].wording).replaceAll("{x}", subject).replace("{y}", other);
+  return { ...template, monthly: MONTHLY.test(text), text: text.charAt(0).toUpperCase() + text.slice(1), dates: Object.values(dates) };
 }
 
+/** The same day of a later month, or the last day of a shorter one. */
+function monthsOn(iso, n) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m + n, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 + n, Math.min(d, last))).toISOString().slice(0, 10);
+}
 const quotes = (item, date) => splitNotes(item.why).notes.some((note) => new RegExp(`"[^"]*${date.wording}(?!\\d)[^"]*"`).test(note));
 
 /** What is wrong with the cards of one sentence. */
 function broken(sentence, cards, today) {
   const wrong = [];
   for (const card of cards) {
-    const shown = sentence.dates.find((date) => date.iso.slice(5) === card.date.slice(5));
+    const shown = sentence.dates.find((date) => date.iso.slice(5) === card.date.slice(5) || date.next === card.date);
     if (!shown) continue;
     const notes = splitNotes(card.why).notes.join(" ");
-    if (!shown.year && card.date > shown.iso && shown.iso < today) wrong.push(`${shown.iso} is shown as ${card.date}`);
-    if (!shown.year && shown.iso < today && sentence.ahead && !notes.includes(String(Number(shown.iso.slice(0, 4)) + 1))) wrong.push(`no word on next year for ${card.date}`);
+    const behind = shown.year ? 0 : daysFrom(shown.iso, today);
+    if (sentence.named) {
+      if (behind > 0 && (card.date < today || /has passed/.test(notes))) wrong.push(`next year's ${shown.iso} is shown as ${card.date}`);
+      continue;
+    }
+    // A day is a year away only when it isn't recent, no word says that it is gone, and the card names the one that passed.
+    if (behind > 0 && card.date > shown.iso && (behind <= JUST_PASSED || sentence.past || !notes.includes(shown.iso))) wrong.push(`${shown.iso} is shown as ${card.date}`);
+    if (sentence.past && /means next year|monthly payment/.test(notes)) wrong.push(`${card.date} is told as gone`);
+    if (behind > 0 && sentence.ahead) {
+      const coming = [1, 2, 3, 4].map((n) => monthsOn(shown.iso, n)).find((iso) => iso >= today);
+      if (!notes.includes(sentence.monthly ? coming : shown.next || yearOn(shown.iso))) wrong.push(`no word on the next one for ${card.date}`);
+    }
+    if (sentence.apart && sentence.dates.every((date) => cards.some((other) => other.date === date.iso)) && /also gives/.test(notes)) wrong.push(`${card.date} names the date of another duty`);
     if (/says this date replaces/.test(notes) && !sentence.done) wrong.push(`${card.date} "replaces" in a ${sentence.kind} sentence`);
     for (const date of sentence.dates) {
-      if (date.iso >= card.date || quotes(card, date)) continue;
-      if (!cards.some((other) => other.date === date.iso)) wrong.push(`${card.date} is shown, ${date.wording} is not named`);
+      if (date.iso >= card.date || quotes(card, date) || (date === shown && notes.includes(date.iso))) continue;
+      if (sentence.same || !cards.some((other) => other.date === date.iso)) wrong.push(`${card.date} is shown, ${date.wording} is not named`);
     }
   }
-  if (sentence.ahead && !sentence.dates[0].year && !cards.some((card) => card.date === sentence.dates[0].iso)) wrong.push(`${sentence.dates[0].iso} is lost`);
+  const [first] = sentence.dates;
+  if ((sentence.ahead || (sentence.keeps && first.iso >= today)) && !first.year && !cards.some((card) => card.date === first.iso)) wrong.push(`${first.iso} is lost`);
   return wrong.map((problem) => `${problem} | read on ${today} | ${sentence.text} | ${cards.map((card) => `${card.date} ${splitNotes(card.why).notes.join(" ")}`).join(" / ") || "no card"}`);
 }
 
@@ -122,7 +194,7 @@ const report = (wrong) => assert.equal(wrong.length, 0, `${wrong.length} broken:
 test("dates: the browser never hides an earlier date or rolls a passed day to next year", () => {
   const random = randomFrom(20270203);
   const wrong = [];
-  for (let n = 0; n < 2400; n++) {
+  for (let n = 0; n < 4000; n++) {
     const today = readingDay(n);
     const sentence = build(random, today, new Set());
     wrong.push(...broken(sentence, extractOffline(sentence.text, { today }).items.filter((item) => item.date), today));
@@ -160,7 +232,7 @@ test("dates: the server holds a model to the same two promises", async () => {
   const random = randomFrom(20261231);
   const wrong = [];
   let sentences = 0;
-  for (let n = 0; sentences < 2000; n++) {
+  for (let n = 0; sentences < 3000; n++) {
     const today = readingDay(n);
     const used = new Set();
     const batch = Array.from({ length: 10 }, () => build(random, today, used));
@@ -168,7 +240,7 @@ test("dates: the server holds a model to the same two promises", async () => {
     // A model that gives the last date of each sentence, and next year's when the day has passed.
     const items = batch.map((sentence, i) => {
       const last = sentence.dates.at(-1);
-      const date = last.iso < today && !last.year ? `${Number(last.iso.slice(0, 4)) + 1}${last.iso.slice(4)}` : last.iso;
+      const date = last.iso < today && !last.year ? last.next || yearOn(last.iso) : last.iso;
       return { title: `Task ${i + 1}`, date, category: "academic", severity: "high", why: "You have to do this.", steps: ["Do it"], evidence: sentence.text };
     });
     writeFileSync(path.join(folder, "reply"), JSON.stringify({ result: JSON.stringify({ items, trace: [] }) }));
@@ -178,7 +250,9 @@ test("dates: the server holds a model to the same two promises", async () => {
     assert.equal(got.engine, "qoder");
     for (const [i, sentence] of batch.entries()) {
       const cards = got.items.filter((item) => item.title === `Task ${i + 1}`);
-      wrong.push(...broken({ ...sentence, ahead: false }, cards, today));
+      // The model gave one date, so a first date with no card of its own is not lost here.
+      const given = { ...sentence, keeps: false, ahead: sentence.ahead && sentence.dates.length === 1 };
+      wrong.push(...broken(given, cards, today));
     }
   }
   report(wrong);

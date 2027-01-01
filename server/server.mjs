@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { TASKS, TASK_NAMES, AI_SETTING, AI_SETTINGS, datesIn, numericDates, datesOk, dollarsIn, dollarsOk, unwrap } from "../web/engine/ai-tasks.js";
 import { PERSONA } from "../web/data/persona.js";
 import { addMonths, deriveDeadlines } from "../web/engine/rules-engine.js";
-import { checkNote, orderNote, quoteFits, relativeDeadlines, startNote } from "../web/engine/relative-dates.js";
+import { checkNote, namedDays, orderNote, quoteFits, relativeDeadlines, startNote } from "../web/engine/relative-dates.js";
 import { SIX_MONTH_EXEMPT } from "../web/data/rules.js";
 
 // The agent prompt describes the demo student from the same data the app shows, so the two can never disagree.
@@ -1168,12 +1168,13 @@ async function crossCheckDates(items, message, today) {
   let found = [];
   let replaced = [];
   let ranges = [];
+  let dated = [];
   let keepPromises = () => {};
   try {
     const { extractOffline, checkShownDates } = await import(pathToFileURL(path.join(ROOT, "web", "engine", "extract.js")).href);
     const reading = extractOffline(text, { today, fromToday: false });
-    ({ items: found, replaced, ranges } = reading);
-    keepPromises = (items) => checkShownDates(items, reading);
+    ({ items: found, replaced, ranges, dated } = reading);
+    keepPromises = (items) => checkShownDates(items, reading, today);
   } catch (error) {
     log(`offline reading skipped: ${error.message}`);
   }
@@ -1212,7 +1213,9 @@ async function crossCheckDates(items, message, today) {
 
   // "05/01/2027" may be January 5 or May 1: the model's reading stays, with both named.
   const unclear = numericDates(text).filter((d) => d.other);
-  const textDates = [...datesIn(text), ...unclear.map((d) => d.other)];
+  // "By the end of January" is a date the email gives, this year's as well as the next.
+  const namedDates = namedDays(text, today).flatMap(({ last, next }) => [last, next]).filter(Boolean);
+  const textDates = [...datesIn(text), ...unclear.map((d) => d.other), ...namedDates.map((iso) => ({ y: +iso.slice(0, 4), m: +iso.slice(5, 7), d: +iso.slice(8) }))];
   const markUnclear = (item) => {
     const written = unclear.find((d) => datesOk(item.date, [d, d.other]));
     if (!written) return;
@@ -1250,12 +1253,19 @@ async function crossCheckDates(items, message, today) {
   // 3. Anything else must carry a date the email states, or one its relative wording ("within 30 days") allows.
   const { windows, elsewhere } = relativeDeadlines(text, today);
   const offlineDates = new Set(found.map((o) => o.date));
+  // "By the end of January", read on February 3: a model's day for next January goes back to the one that has passed.
+  const passedDays = new Map(dated.flatMap(({ dates }) => dates).flatMap(({ next, passed }) => (next && passed.length ? [[next, passed[0]]] : [])));
   // The email may take a date back ("moved from January 6 to January 20"): that one is no deadline any more.
   const isReplaced = (item) => replaced.includes(item.date) && !offlineDates.has(item.date);
   const fromText = (item) => {
     if (EVENT_RULES.has(item.ruleId) || isReplaced(item)) return false;
     if (datesOk(item.date, textDates) || offlineDates.has(item.date)) return true;
     const fits = windows.filter((w) => item.date >= w.from && item.date <= w.to);
+    if (fits.length && fits.every((w) => passedDays.has(w.due))) {
+      redate(item, passedDays.get(fits[0].due));
+      item.passed = true;
+      return true;
+    }
     // "Within 1-2 weeks" is due at its shorter end; an item the model put at the longer one moves there.
     const range = fits.length ? null : windows.find((w) => item.date > w.to && item.date <= w.longest);
     if (range) redate(item, range.to);
