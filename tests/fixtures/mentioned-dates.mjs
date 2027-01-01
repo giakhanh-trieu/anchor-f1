@@ -119,4 +119,15 @@ export const STILL_DEADLINES = [
   ["The craft fair is March 5. Your table fee is due on March 5.", "2027-03-05"],
   ["We will mail the bill on February 12.", "2027-02-12"],
   ["El recital es el 5 de marzo; debe confirmar.", "2027-03-05"],
+  // The reader has a part in it, it is work in their home, or it opens a day to act.
+  ["Dear exhibitor,\nThe art show opens March 20.", "2027-03-20"],
+  ["Dear performer,\nThe talent show is March 20 at 7 p.m.", "2027-03-20"],
+  ["Annual sprinkler maintenance will take place in Unit 4 on February 18.", "2027-02-18"],
+  ["Window maintenance in all bedrooms starts March 2.", "2027-03-02"],
+  ["Apartment maintenance is on February 12 from 9 to 11.", "2027-02-12"],
+  ["The college opens housing selection on March 5.", "2027-03-05"],
+  ["The office opens the lottery on February 24.", "2027-02-24"],
+  ["The bookstore opens textbook returns on May 10.", "2027-05-10"],
+  ["The gallery opens submissions on March 5.", "2027-03-05"],
+  ["The school hosts picture retakes on March 9.", "2027-03-09"],
 ];
