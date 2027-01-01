@@ -422,6 +422,20 @@ test("server: a deadline beside another dated sentence keeps its own day", async
   }
 });
 
+test("server: a day counted a year from one that has just passed is not moved back", async () => {
+  const signed = "Your I-20 was signed for travel on December 10.";
+  const [card] = await agentOn29(signed, { title: "I-20 travel signature expires", date: "2027-12-10", ruleId: "i20-travel", evidence: signed });
+  assert.equal(card.date, "2027-12-10");
+  const policy = "We renewed your renter's policy on December 10 for one year.";
+  const [year] = await agentOn29(policy, { date: "2027-12-10", evidence: policy });
+  assert.equal(year.date, "2027-12-10");
+  assert.match(year.why, /The email also gives "December 10"; check which applies\./);
+  const rent = "Your next rent payment is due December 10.";
+  const [late] = await agentOn29(rent, { date: "2027-12-10", evidence: rent });
+  assert.equal(late.date, "2026-12-10");
+  assert.match(late.why, /This date has passed\. If the email means next year, it is 2027-12-10\.$/);
+});
+
 // The model's items for one email that has no other deadline in it, read on December 29, 2026.
 const agentOn29 = async (text, ...dates) => {
   const item = { category: "academic", severity: "high" };

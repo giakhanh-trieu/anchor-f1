@@ -8,7 +8,7 @@ import { hasEntry, initI18n, langButton } from "./i18n/index.js";
 import { annotate } from "./glossary.js";
 import { AI_SETTINGS } from "./engine/ai-tasks.js";
 import { recordedLabel, recordedDay, RECORDED_TITLE, STATIC_BADGE, STATIC_BADGE_TITLE } from "./engine/replay.js";
-import { sameDeadline, timelineMatch, shownItem, retraceForShown, checkedTrace, SET_DATE_NOTE, REPLACED_NOTE, uniqueShown, resultStatus, addAllPlan, readableRuleIds, engineNotes } from "./engine/extract.js";
+import { sameDeadline, timelineMatch, shownItem, splitNotes, retraceForShown, checkedTrace, SET_DATE_NOTE, REPLACED_NOTE, uniqueShown, resultStatus, addAllPlan, readableRuleIds, engineNotes } from "./engine/extract.js";
 import { sourceSentence } from "./engine/provenance.js";
 import { moneySplit } from "./engine/money-review.js";
 
@@ -718,7 +718,7 @@ function resultCard(found, idx, timeline) {
   const act = engineAction(found);
   if (act) notes.why = notes.why.replace(SET_DATE_NOTE, "").replace(REPLACED_NOTE, "").trim();
   // "Check this date: …" gets its own line, which the Chinese interface translates.
-  const [, why = "", note = ""] = /^([\s\S]*?)\s*((?:Check this date: |The email gives "|The email says this date |This date has passed\.)[\s\S]*)?$/.exec(notes.why) || [];
+  const { why, notes: dateNotes } = splitNotes(notes.why);
   // The model's own words stay as written. The timeline's, the rule engine's and the browser's have Chinese entries.
   const asWritten = modelWords(found, it) ? " data-i18n-skip" : "";
   // A title the app writes itself has a Chinese entry; one made of the email's words stays as written.
@@ -731,7 +731,7 @@ function resultCard(found, idx, timeline) {
       <div class="item-meta"><span class="when">${it.counted ? "Date not known" : when(it.date)}</span>${riskPill(r)}${catPill(it.category)}</div>
       ${act}
       ${why ? `<p class="item-why"${asWritten}>${txt(why)}</p>` : ""}
-      ${(note ? note.split(/ (?=Check this date: |The email gives "|The email says this date |This date has passed\.)/) : []).map((n) => `<p class="item-check term-skip">${txt(n)}</p>`).join("")}
+      ${dateNotes.map((n) => `<p class="item-check term-skip">${txt(n)}</p>`).join("")}
       ${it.steps?.length ? `<ol class="steplist"${asWritten}>${it.steps.map((s) => `<li>${txt(s)}</li>`).join("")}</ol>` : ""}
       ${prov}
       <div class="item-foot">${inboxSource(it, Boolean(prov))}${checked ? `<span class="src src-checked" title="The rule engine read the same date from this email or your profile">${icon("check", 13)}Date checked</span>` : ""}${it.ruleId && RULE_BY_ID[it.ruleId] ? `<span class="faint" style="font-size:12px">Rule: ${esc(RULE_BY_ID[it.ruleId].title)}</span>` : ""}</div>

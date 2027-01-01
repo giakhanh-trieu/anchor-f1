@@ -110,11 +110,12 @@ test("i18n: lines built around a value are Chinese too", () => {
     "Get a new I-20 travel signature before your trip: Dec 8.",
     "Spring tuition installment: $7,650",
     "Date in the email",
-    "This date has passed.",
+    "This date has passed. If the email means next year, it is 2028-02-01.",
     "The email mentions this date. No request to you was found in that sentence, so read it yourself.",
     // The email's own wording in quotes stays as it was written.
     'Check this date: the email gives "4/15" and "10/15"; this is the earlier one.',
     'The email says this date replaces "4/15".',
+    'The email also gives "4/1", "4/8" and "4/15"; check which applies.',
     "Your program ends May 14, 2027, so you'll file for OPT within the year.",
     // The buttons of the public site, where no model is connected.
     "Review",

@@ -8,7 +8,7 @@ import { answerOffline } from "../web/engine/ask-offline.js";
 import { RULES } from "../web/data/rules.js";
 import { DEMO_TODAY, PERSONA, DOCUMENTS, SAMPLES, SEED_ITEMS } from "../web/data/persona.js";
 import { deriveDeadlines } from "../web/engine/rules-engine.js";
-import { extractOffline, retraceForShown } from "../web/engine/extract.js";
+import { extractOffline, splitNotes, retraceForShown } from "../web/engine/extract.js";
 import { OFFLINE_NOTE } from "../web/engine/agent.js";
 import { TOPICS } from "./fixtures/card-topics.mjs";
 import { NO_KEYWORD, SENTENCES, TRUE_RULE } from "./fixtures/fresh-topics.mjs";
@@ -130,7 +130,8 @@ test("i18n: explanations, steps, app-written titles and the trace of every sampl
     const { items, trace } = extractOffline(text, { today });
     trace.forEach(check);
     for (const item of items) {
-      item.why.split(/ (?=Check this date: |The email gives ")/).forEach(check);
+      const { why, notes } = splitNotes(item.why);
+      [why, ...notes].forEach(check);
       // "Complete Form I-9" and "Send your CPT letter by Jan 8" are the email's own task.
       item.steps.filter((step) => !text.includes(step) && !/ by \d{4}-/.test(step)).forEach(check);
       // A title that names the award or repeats the email's words stays as written.

@@ -300,7 +300,11 @@ Tests: 235, all passing (`npm test`).
 - Two duties in neighboring sentences are two cards: "Don't forget your rent on February 12. The party is March 5." A
   change that is wrong, taken back or for somebody else keeps the first date, and "Judge Lin continued the hearing from
   March 9 to April 13" counts as done.
-- "The next deadline is January 25" is next year's. A card that is valid until a day shows that day.
+- A day that has just passed stays this year's, also in "your next rent payment is due February 1", and the card gives
+  next year's date in a note. A card that is valid until a day shows that day.
+- A card with the later of two dates always names the earlier one, unless that one has a card for another duty.
+- A change told by a roommate, made for teachers or tied to a doctor's note keeps the first date. "Disregard this if you
+  pay by February 12" and "essay due February 12 - slides now due March 5" keep both. A question makes no task.
 - A day that asks nothing of the reader has a card that says so.
 
 **Cards, pages and wording.**
@@ -312,4 +316,4 @@ Tests: 235, all passing (`npm test`).
   date of its saved scan.
 - No page scrolls sideways at 390 or 360 px, and the remaining English lines of the Chinese interface are translated.
 
-Tests: 351, all passing (`npm test`).
+Tests: 359, all passing (`npm test`).

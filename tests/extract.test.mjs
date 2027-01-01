@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { SAMPLES } from "../web/data/persona.js";
-import { addAllPlan, extractOffline, resultStatus, retraceForShown, sameDeadline, uniqueShown } from "../web/engine/extract.js";
+import { addAllPlan, extractOffline, resultStatus, retraceForShown, sameDeadline, shownItem, splitNotes, uniqueShown } from "../web/engine/extract.js";
 import { LETTERS, EVENTS, UNUSUAL, NOT_YOURS, LABELED, AIMED, UNSEEN } from "./fixtures/deadline-wording.mjs";
 import { EXPLAINS, TOPICS } from "./fixtures/card-topics.mjs";
 import { DONE_CHANGES, FIRST_OR_LAST, NEXT_ROUND, NOT_FOR_YOU, ONLY_OFFERED, TWO_DUTIES } from "./fixtures/changed-dates.mjs";
@@ -679,7 +679,7 @@ test("a change that is possible, asked for or refused keeps the first date, and 
 test("both days of a change fall in the same year, whatever month the email is read in", () => {
   for (const [text, date, note] of [
     ["The April 15 filing deadline can be extended to October 15 with Form 4868.", "2027-04-15", "this is the earlier one."],
-    ["The April 15 filing deadline has been extended to October 15.", "2027-10-15", 'replaces "April 15".'],
+    ["The April 15 filing deadline has been extended to October 15.", "2026-10-15", "it is 2027-10-15."],
     ["The exam may be moved from January 20 to January 27.", "2027-01-20", "this is the earlier one."],
     ["The review moved from January 8 to January 22, no later than we had planned.", "2027-01-22", 'replaces "January 8".'],
     ["We may move the December 4 quiz to December 18.", "2026-12-18", "because the other has passed."],
@@ -688,6 +688,8 @@ test("both days of a change fall in the same year, whatever month the email is r
     assert.deepEqual(items.map((item) => item.date), [date], text);
     assert.ok(items[0].why.endsWith(note), items[0].why);
   }
+  const [filing] = extractOffline("The April 15 filing deadline has been extended to October 15.", { today: "2026-12-08" }).items;
+  assert.match(filing.why, /replaces "April 15"\. This date has passed\./);
 });
 
 test("the original date that still holds keeps its card", () => {
@@ -759,11 +761,11 @@ test("a number after a dash is a day only where its clause ends", () => {
 });
 
 test("a day of the last two months is not shown a year ahead, and a missed deadline says that it passed", () => {
-  for (const text of ["Thank you for submitting your form on January 22.", "We raised $4,200 at the January 16 auction.", "Your classmates finished the food drive on December 18 with 900 cans."])
+  for (const text of ["Thank you for submitting your form on January 22.", "We raised $4,200 at the January 16 auction.", "Your classmates finished the food drive on December 18 with 900 cans.", "We received the fee for your next term on January 20."])
     assert.deepEqual(cardsOnFeb3(text), [], text);
   const [missed] = cardsOnFeb3("Please pay your balance by January 20.");
   assert.equal(missed.date, "2027-01-20");
-  assert.match(missed.why, /This date has passed\.$/);
+  assert.match(missed.why, /This date has passed\. If the email means next year, it is 2028-01-20\.$/);
   assert.deepEqual(cardsOnFeb3("The form is due November 15.").map((item) => item.date), ["2027-11-15"]);
   assert.deepEqual(cardsOnFeb3("Date: October 1, 2026\n\nThe form is due by November 15.").map((item) => item.date), ["2026-11-15"]);
 });
@@ -823,6 +825,47 @@ test("a change that is wrong, taken back or for somebody else, or only offered, 
   }
 });
 
+test("a later date names the earlier ones of its sentence, unless they have a card for another duty", () => {
+  const note = (text, date) => cardsOnFeb3(text).find((item) => item.date === date)?.why.match(/The email also gives .*$/)?.[0];
+  assert.equal(note("We wrote on January 30 that your form is due February 6.", "2027-02-06"), 'The email also gives "January 30"; check which applies.');
+  assert.equal(note("Your February 11 deadline becomes March 11 after the dean signs the form.", "2027-03-11"), 'The email also gives "February 11"; check which applies.');
+  assert.equal(note("We asked on January 20 and January 27, and the form is due February 9.", "2027-02-09"), 'The email also gives "January 20" and "January 27"; check which applies.');
+  assert.equal(note("Pay the lab fee by February 12 and the studio fee by March 12.", "2027-03-12"), undefined);
+});
+
+test("a day counted a year from one that has just passed stays next year's", () => {
+  const [missed] = cardsOnFeb3("Your I-20 must be signed for travel by January 5.");
+  assert.equal(missed.date, "2027-01-05");
+  assert.match(missed.why, /This date has passed\./);
+  const [card] = cardsOnFeb3("Your I-20 was signed for travel on January 20.");
+  assert.deepEqual([card.title, card.date], ["I-20 travel signature expires", "2028-01-20"]);
+  assert.match(card.why, /signature from 2027-01-20 expires 2028-01-20/);
+  assert.doesNotMatch(card.why, /has passed|check which applies/);
+});
+
+test("a question makes at most a neutral card, and a polite request stays a task", () => {
+  for (const text of ["Have you moved our due date from February 19 to February 26?", "Is the poster still due March 24?"]) {
+    const items = cardsOnFeb3(text);
+    assert.equal(items.length, 1, text);
+    assert.match(items[0].why, /^The email mentions this date\./, text);
+  }
+  assert.doesNotMatch(cardsOnFeb3("Could you send us the signed form by February 12?")[0].why, /^The email mentions/);
+});
+
+test("the days of the way back start on the first, and a loan ends on its last", () => {
+  const dates = (text) => cardsOnFeb3(text).map((item) => item.date);
+  assert.deepEqual(dates("| Flight | Depart | Return |\n| Seoul | March 8, 2027 | March 20 - March 22, 2027 |"), ["2027-03-08", "2027-03-20"]);
+  assert.deepEqual(dates("| Book | Return |\n| Atlas | February 8 - February 12, 2027 |"), ["2027-02-12"]);
+});
+
+test("the notes about a date stay when two cards become one or the timeline lends its words", () => {
+  const notes = (item) => splitNotes(item.why).notes;
+  const found = { title: "Pay rent", date: "2027-02-12", category: "money", why: 'Pay it. The email also gives "February 5"; check which applies.', stated: true };
+  const plain = { title: "Pay rent", date: "2027-02-12", category: "money", why: "A longer explanation of the same payment.", steps: ["Pay"], severity: "high" };
+  assert.deepEqual(notes(uniqueShown([plain, found])[0]), ['The email also gives "February 5"; check which applies.']);
+  assert.deepEqual(notes(shownItem(found, [plain])), ['The email also gives "February 5"; check which applies.']);
+});
+
 test("a change told as done counts whoever made it, and the card quotes the old date", () => {
   for (const [text, date, old] of DONE_CHANGES) {
     const items = cardsOnFeb3(text).filter((item) => item.date);
@@ -835,11 +878,13 @@ test("a change told as done counts whoever made it, and the card quotes the old 
   assert.deepEqual(half.map((item) => item.date), ["2027-02-22", "2027-03-15"]);
 });
 
-test("the next round of a deadline is next year's, and a missed one is still shown as passed", () => {
-  for (const [text, dates] of NEXT_ROUND) {
+test("a day that has just passed stays this year's, and its note gives next year's", () => {
+  for (const [text, dates, next] of NEXT_ROUND) {
     const items = cardsOnFeb3(text).filter((item) => item.date);
     assert.equal(items.map((item) => item.date).sort().join(" "), dates, text);
-    assert.ok(items.every((item) => !/has passed/.test(item.why)), text);
+    const passed = items.filter((item) => /This date has passed\. If the email means next year, it is/.test(item.why));
+    assert.deepEqual(passed.map((item) => item.why.slice(-11, -1)), next ? [next] : [], text);
+    assert.ok(passed.every((item) => item.date < "2027-02-03"), text);
   }
   for (const text of ["Next steps: send your transcript by January 20.", "For spring 2027 admission, apply by January 15.", "Next up: the January 28 minutes are attached.", "Your next payment was due by January 15.", "Pay the invoice by January 15; the next one comes in March."])
     assert.ok(cardsOnFeb3(text).every((item) => !item.date || item.date < "2027-02-03"), text);

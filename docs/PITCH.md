@@ -82,7 +82,7 @@ The video `web/anchor-demo.mp4` (1:39, also at https://giakhanh-trieu.github.io/
 3. **The catch, live on Qoder's MiniMax-M4** (0:22): Mei pastes the offer into Agent Inbox. The real run is sped up and labeled with its length. On the verdict card, the camera moves from the rule engine's "Date checked" mark (0:32) to the quoted email line that asked for CPT, then to the verdict: file for OPT, not CPT (0:38). One click adds the plan and the Status Shield updates (0:44).
 4. **The rest of the app** (0:50): Travel check and the drafted advisor email, then the Money plan, the Watcher and Ask Anchor (recorded live runs), and the whole app in Chinese.
 5. **The idea** (1:11): AI reads, code checks. The model never gets the last word on a legal date.
-6. **How Qoder built it** (1:17): 10 agent tasks, four in parallel for the finals, plan-first specs, the Morning Watch automation, 235 tests (the count when the video was recorded; 351 now).
+6. **How Qoder built it** (1:17): 10 agent tasks, four in parallel for the finals, plan-first specs, the Morning Watch automation, 235 tests (the count when the video was recorded; 359 now).
 7. **Close** (1:33).
 
 ### The story in your own words (30 seconds, if you tell it live)
@@ -100,7 +100,7 @@ How it maps to the rubric:
   features) and watches for rule changes every morning (Automation).
 - **Creativity:** "AI for understanding, code for the law": every AI answer is checked against her data before
   it is shown, and the video shows those checks working.
-- **Functionality:** 351 tests, the full flow works live and offline.
+- **Functionality:** 359 tests, the full flow works live and offline.
 - **Presentation:** the story first, then the product, then the proof.
 
 Live path if you demo by hand (about 2 minutes, `http://localhost:5173/#today`):

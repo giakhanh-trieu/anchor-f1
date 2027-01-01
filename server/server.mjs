@@ -1168,9 +1168,12 @@ async function crossCheckDates(items, message, today) {
   let found = [];
   let replaced = [];
   let ranges = [];
+  let keepPromises = () => {};
   try {
-    const { extractOffline } = await import(pathToFileURL(path.join(ROOT, "web", "engine", "extract.js")).href);
-    ({ items: found, replaced, ranges } = extractOffline(text, { today, fromToday: false }));
+    const { extractOffline, checkShownDates } = await import(pathToFileURL(path.join(ROOT, "web", "engine", "extract.js")).href);
+    const reading = extractOffline(text, { today, fromToday: false });
+    ({ items: found, replaced, ranges } = reading);
+    keepPromises = (items) => checkShownDates(items, reading);
   } catch (error) {
     log(`offline reading skipped: ${error.message}`);
   }
@@ -1305,6 +1308,7 @@ async function crossCheckDates(items, message, today) {
     for (let i = 0; i < kept.length; i++) noteAi("agent", "corrected");
     return { items: [], rejected: rejected + kept.length };
   }
+  keepPromises(kept);
   return { items: kept, rejected };
 }
 

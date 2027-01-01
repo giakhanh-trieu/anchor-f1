@@ -30,6 +30,13 @@ export const TWO_DUTIES = [
   ["The original date of February 12 applies to you, and the new date is March 5 for the evening group.", "2027-02-12 2027-03-05"],
   ["The prior deadline of February 12 is back in effect, and talks on a new deadline start March 5.", "2027-02-12 2027-03-05"],
   ["The March 5 session is an extra one and is not replacing February 12, which you must attend.", "2027-02-12 2027-03-05"],
+  ["Essay due February 12 - slides now due March 5", "2027-02-12 2027-03-05"],
+  ["Gas due February 12 / power now due March 5", "2027-02-12 2027-03-05"],
+  ["Lab fee due February 12 (studio fee now due March 5)", "2027-02-12 2027-03-05"],
+  ["Your essay is due February 12 with slides now due March 5.", "2027-02-12 2027-03-05"],
+  ["Please disregard this reminder if your payment arrives by February 12. Your next payment is due by March 12.", "2027-02-12 2027-03-12"],
+  ["Ignore this message if you renew by February 20. To renew online, log in by February 27.", "2027-02-20 2027-02-27"],
+  ["Pay the fee by February 12. The February 26 workshop was canceled.", "2027-02-12 2027-02-26"],
 ];
 
 // A change that is reported as wrong, taken back or meant for somebody else. [text, the date that counts, the other one]
@@ -47,6 +54,17 @@ export const NOT_FOR_YOU = [
   ["Last year the deadline was moved from February 12 to February 19.", "2027-02-12", "February 19"],
   ["Your roommate's due date was moved from February 12 to February 19, and yours was left alone.", "2027-02-12", "February 19"],
   ["Section 2 had its exam moved from February 12 to February 19.", "2027-02-12", "February 19"],
+  ["The deadline for teachers has been extended from February 12 to February 19.", "2027-02-12", "February 19"],
+  ["Payments for business accounts were extended from March 1 to March 31.", "2027-03-01", "March 31"],
+  ["Students in Hong Kong had their test moved from February 20 to March 6.", "2027-02-20", "March 6"],
+  ["Tenants of Building C got their inspection moved from February 9 to February 23.", "2027-02-09", "February 23"],
+  ["Biology had its exam moved from February 19 to March 5.", "2027-02-19", "March 5"],
+  ["The Oakland office moved its deadline from February 19 to March 5.", "2027-02-19", "March 5"],
+  ["My roommate says the rent was moved from March 1 to March 8.", "2027-03-01", "March 8"],
+  ["According to a post online, the exam was moved from February 24 to March 3.", "2027-02-24", "March 3"],
+  ["The judge vacated the order that extended your deadline from February 22 to March 22.", "2027-02-22", "March 22"],
+  ["We take back our email that moved the fee from February 19 to March 5.", "2027-02-19", "March 5"],
+  ["The quiz was moved from February 16 to February 23, but it is back on the 16th.", "2027-02-16", "February 23"],
 ];
 
 // A change that is told as done, whoever did it and in whatever verb. [text, the new date, the old one]
@@ -61,6 +79,12 @@ export const DONE_CHANGES = [
   ["Our flyer had the wrong day. It said February 15. The correct date is February 22.", "2027-02-22", "February 15"],
   ["El plazo del 15 de abril se amplía hasta el 15 de octubre.", "2027-10-15", "15 de abril"],
   ["The bid date went from February 25 to March 4.", "2027-03-04", "February 25"],
+  ["The deadline for students was moved from February 19 to March 5.", "2027-03-05", "February 19"],
+  ["Except for freshmen, the deadline was moved from February 19 to March 5.", "2027-03-05", "February 19"],
+  ["Graduate students: your thesis deadline was moved from February 19 to March 5.", "2027-03-05", "February 19"],
+  ["Your shuttle orientation shifts from February 13 to February 20.", "2027-02-20", "February 13"],
+  ["The essay due February 9 is now due February 16.", "2027-02-16", "February 9"],
+  ["Your new court date is April 19, 2027. The March 15 date was vacated.", "2027-04-19", "March 15"],
 ];
 
 // The same verbs as an offer, a condition or a plan: the first date, and a note that quotes both. [text, date, the other one]
@@ -76,20 +100,36 @@ export const ONLY_OFFERED = [
   ["Was your exam moved from February 9 to February 11?", "2027-02-09", "February 11"],
   ["Want your exam moved from February 9 to February 11?", "2027-02-09", "February 11"],
   ["We extended the deadline from March 1 to March 8, but only if you emailed us.", "2027-03-01", "March 8"],
+  ["With a doctor's note, the exam moves from February 18 to February 25.", "2027-02-18", "February 25"],
+  ["The exam moves from February 18 to February 25 with the dean's approval.", "2027-02-18", "February 25"],
+  ["After an appeal, the deadline moves from March 1 to March 15.", "2027-03-01", "March 15"],
+  ["Your renewal date changes from March 2 to April 2 the moment your papers clear.", "2027-03-02", "April 2"],
+  ["With a signed waiver, your deadline has been extended from February 19 to March 5.", "2027-02-19", "March 5"],
+  ["Your deadline was extended from February 19 to March 5 on the condition that you attend tutoring.", "2027-02-19", "March 5"],
+  ["We extended our office hours from February 8 to February 19.", "2027-02-08", "February 19"],
+  ["The bus is rerouted and service is delayed from February 9 to February 11.", "2027-02-09", "February 11"],
+  ["Have you moved our due date from February 19 to February 26?", "2027-02-19", "February 26"],
 ];
 
 // Days of the last two months in a sentence that looks ahead. [text, dates]
 export const NEXT_ROUND = [
-  ["The next application deadline is January 25.", "2028-01-25"],
-  ["The next exam registration closes January 22.", "2028-01-22"],
-  ["The upcoming deadline is January 20.", "2028-01-20"],
-  ["Applications for this coming winter are due by December 15.", "2027-12-15"],
-  ["Apply by December 15 for next winter's program.", "2027-12-15"],
-  ["For spring 2028 admission, apply by January 15.", "2028-01-15"],
-  ["File again no later than January 30 of next year.", "2028-01-30"],
+  ["The next application deadline is January 25.", "2027-01-25", "2028-01-25"],
+  ["The next exam registration closes January 22.", "2027-01-22", "2028-01-22"],
+  ["The upcoming deadline is January 20.", "2027-01-20", "2028-01-20"],
+  ["Applications for this coming winter are due by December 15.", "2026-12-15", "2027-12-15"],
+  ["Apply by December 15 for next winter's program.", "2026-12-15", "2027-12-15"],
+  ["For spring 2028 admission, apply by January 15.", "2027-01-15", "2028-01-15"],
+  ["File again no later than January 30 of next year.", "2027-01-30", "2028-01-30"],
   ["The deadline is March 1 of next year.", "2028-03-01"],
-  ["Early action applications are due October 15 and regular ones January 5.", "2027-10-15 2028-01-05"],
-  ["Upcoming deadlines: October 15, January 15, and March 15.", "2027-03-15 2027-10-15 2028-01-15"],
+  ["Early action applications are due October 15 and regular ones January 5.", "2027-01-05 2027-10-15", "2028-01-05"],
+  ["Upcoming deadlines: October 15, January 15, and March 15.", "2027-01-15 2027-03-15 2027-10-15", "2028-01-15"],
+  ["Your next rent payment is due February 1.", "2027-02-01", "2028-02-01"],
+  ["Your next tuition installment is due January 29. Pay online to keep your classes.", "2027-01-29", "2028-01-29"],
+  ["This is a reminder that your next immigration hearing is on February 2 at 9 a.m.", "2027-02-02", "2028-02-02"],
+  ["Pay the deposit by January 31 for next summer's housing.", "2027-01-31", "2028-01-31"],
+  ["Sent: January 25, 2027\n\nYour next rent payment is due February 1.", "2027-02-01", "2028-02-01"],
+  ["The next census date is January 30.", "2027-01-30", "2028-01-30"],
+  ["Your next payment is due February 9.", "2027-02-09"],
 ];
 
 // The first day of something that is attended, and the last day of a time to act in or of a validity. [text, date, "first" or "last"]
@@ -105,4 +145,9 @@ export const FIRST_OR_LAST = [
   ["From February 13 to February 26, 2027 you pay a 5% late fee.", "2027-02-13", "first"],
   ["Your EAD card is valid from June 1, 2027 to May 31, 2028.", "2028-05-31", "last"],
   ["| Task | Due |\n| Entrance survey | February 8 - February 12, 2027 |", "2027-02-12", "last"],
+  ["The food bank takes donations from February 8 to February 20.", "2027-02-20", "last"],
+  ["Exchange your uniform at the store Feb 15-26.", "2027-02-26", "last"],
+  ["The coupon works February 5 to February 28.", "2027-02-28", "last"],
+  ["Insurance coverage period: February 15, 2027 to August 14, 2027", "2027-08-14", "last"],
+  ["Ana works February 5 to February 28.", "2027-02-05", "first"],
 ];
