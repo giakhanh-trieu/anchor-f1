@@ -298,6 +298,25 @@ const MONTH_NAME = new RegExp(`\\b${MONTH}\\b`, "i");
 const HOLIDAYS = { "new year": "01-01", "new years day": "01-01", "new years eve": "12-31", "valentines day": "02-14", "independence day": "07-04", halloween: "10-31", "veterans day": "11-11", "christmas eve": "12-24", christmas: "12-25", "christmas day": "12-25" };
 const BY_HOLIDAY = /\b(?:by|before|until|on|due) (new year(?:['\u2019]?s (?:day|eve))?|valentine['\u2019]?s day|independence day|halloween|veterans day|christmas(?: (?:day|eve))?)\b/gi;
 const MONTH_EDGE = new RegExp(`\\b(?:${UNTIL} |at )(?:the )?(end|last day|first(?: day)?|start|beginning) of (${MONTHS.join("|")})(?:,? (\\d{4}))?\\b(?! \\d)`, "gi");
+const HOLIDAY_NAME = new RegExp(BY_HOLIDAY.source, "i");
+/**
+ * The days that a text names without a number, "the end of January" and "New Year's Day": `next` is the first one that
+ * isn't behind, and `last` the one before it, when the text gives no year.
+ */
+export function namedDays(text, today) {
+  const thisYear = Number(today.slice(0, 4));
+  const days = (match, on, year) => {
+    const next = year ? on(year) : on(on(thisYear) < today ? thisYear + 1 : thisYear);
+    return { match, next, last: year ? null : on(Number(next.slice(0, 4)) - 1) };
+  };
+  return [
+    ...[...text.matchAll(MONTH_EDGE)].map((match) => {
+      const first = `-${String(MONTHS.indexOf(match[2].toLowerCase()) + 1).padStart(2, "0")}-01`;
+      return days(match, (y) => (/first|start|beginning/i.test(match[1]) ? `${y}${first}` : monthEnd(`${y}${first}`)), Number(match[3]));
+    }),
+    ...[...text.matchAll(BY_HOLIDAY)].map((match) => days(match, (y) => `${y}-${HOLIDAYS[match[1].toLowerCase().replace(/['\u2019]/g, "")]}`, 0)),
+  ];
+}
 const DAY_OF_DATE = new RegExp(`\\b(?:${WEEKDAY}|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)$`, "i");
 const BY_EVENT = new RegExp(
   `\\b(?:(?:on or before|(?:no|not) later than|prior to|before|until|upon|as soon as|by the time) (?!(?:and|or|now|then|today|tomorrow|tonight|noon|midnight|next|${MONTH})\\b)(?=[a-z])` +
@@ -443,7 +462,7 @@ export function relativeDeadlines(text, today) {
     const sure = !unclear && readerActs(place.before, match[0], place.after, place.sentence);
     // "Bring it tomorrow" and "Pay this week" are limits when they tell the reader to act.
     const asked = sure && /^(?:tomorrow|tonight|this (?:week|month)|next (?:mon|tues|wednes|thurs|fri|satur|sun)day)$/i.test(match[0]);
-    windows.push({ index: match.index, end, core: match[0].toLowerCase(), limit: limit || asked, from, due, to, longest: to, sure, given: /\b(?:today|tonight)\b/i.test(match[0]), written: MONTH_NAME.test(match[0]), wording: match[0] });
+    windows.push({ index: match.index, end, core: match[0].toLowerCase(), limit: limit || asked, from, due, to, longest: to, sure, given: /\b(?:today|tonight)\b/i.test(match[0]), written: MONTH_NAME.test(match[0]) || HOLIDAY_NAME.test(match[0]), wording: match[0] });
   };
   for (const [pattern, range] of NAMED) for (const match of flat.matchAll(pattern)) named(match, range(today), /\b(?:end|close|by|before|until|on|due|than|EOD|COB)\b/i.test(match[0]));
   const onWeekday = (day) => addDays(today, (day - parseDate(today).getUTCDay() + 7) % 7 || 7);
@@ -469,19 +488,7 @@ export function relativeDeadlines(text, today) {
     named(match, [today, inMonth(start) < today ? inMonth(start + 1) : inMonth(start)], true);
   }
   // "By the last day of January", "at the end of March 2027".
-  for (const match of flat.matchAll(MONTH_EDGE)) {
-    const [, edge, month, year] = match;
-    const first = `-${String(MONTHS.indexOf(month.toLowerCase()) + 1).padStart(2, "0")}-01`;
-    const day = (y) => (/first|start|beginning/i.test(edge) ? `${y}${first}` : monthEnd(`${y}${first}`));
-    const thisYear = Number(today.slice(0, 4));
-    const due = day(Number(year) || (day(thisYear) < today ? thisYear + 1 : thisYear));
-    named(match, [today, due], true);
-  }
-  for (const match of flat.matchAll(BY_HOLIDAY)) {
-    const day = HOLIDAYS[match[1].toLowerCase().replace(/['\u2019]/g, "")];
-    const year = Number(today.slice(0, 4));
-    named(match, [today, `${`${year}-${day}` < today ? year + 1 : year}-${day}`], true);
-  }
+  for (const { match, next } of namedDays(flat, today)) named(match, [today, next], true);
 
   const written = foreignDates(flat);
   for (const match of flat.matchAll(FOREIGN)) {
@@ -553,6 +560,8 @@ export function relativeDeadlines(text, today) {
 export const checkNote = (wording) => `Check this date: the email counts it as "${wording}".`;
 /** The note for a time that counts from today only because the email names no other start. */
 export const startNote = (wording, today) => `Check this date: "${wording}" is counted from today, ${today}.`;
+/** The note for a day without a year that was put in the year ahead: `last` is the one that passed. */
+export const yearNote = (last) => `Check this date: the email gives no year, so it can also mean ${last}.`;
 /** The note for a numeric date that reads two ways: `dates` are both readings. */
 export const orderNote = (wording, dates) => `Check this date: "${wording}" can mean ${dates.join(" or ")}.`;
 
