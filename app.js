@@ -8,7 +8,7 @@ import { hasEntry, initI18n, langButton } from "./i18n/index.js";
 import { annotate } from "./glossary.js";
 import { AI_SETTINGS } from "./engine/ai-tasks.js";
 import { recordedLabel, recordedDay, RECORDED_TITLE, STATIC_BADGE, STATIC_BADGE_TITLE } from "./engine/replay.js";
-import { sameDeadline, timelineMatch, shownItem, splitNotes, retraceForShown, checkedTrace, SET_DATE_NOTE, REPLACED_NOTE, uniqueShown, resultStatus, addAllPlan, readableRuleIds, engineNotes } from "./engine/extract.js";
+import { sameDeadline, timelineMatch, shownItem, splitNotes, needsYear, retraceForShown, checkedTrace, SET_DATE_NOTE, REPLACED_NOTE, uniqueShown, resultStatus, addAllPlan, readableRuleIds, engineNotes } from "./engine/extract.js";
 import { sourceSentence } from "./engine/provenance.js";
 import { moneySplit } from "./engine/money-review.js";
 
@@ -61,11 +61,11 @@ const when = (iso) => (isISO(iso) ? `${shortDate(iso)} · ${relDays(iso)}` : "No
 // never read like a contradiction.
 const humanDates = (s) =>
   // Only free-standing dates: not inside file names like morning-brief-2026-12-04.md.
-  String(s ?? "").replace(/(?<![\w/-])\d{4}-\d{2}-\d{2}(?![\w-]|\.\w)/g, (m) => {
+  String(s ?? "").replace(/(?<![\w/-])\d{4}-\d{2}-\d{2}(?![\w-]|\.\w)/g, (m, at, whole) => {
     const d = parseDate(m);
     if (Number.isNaN(d.getTime())) return m;
     const y = d.getUTCFullYear();
-    return y !== parseDate(TODAY).getUTCFullYear() ? `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${y}` : shortDate(m);
+    return y !== parseDate(TODAY).getUTCFullYear() || needsYear(whole, at) ? `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${y}` : shortDate(m);
   });
 const txt = (s) => esc(humanDates(s));
 const LIVE_CLOCK = new URLSearchParams(location.search).get("clock") === "live";

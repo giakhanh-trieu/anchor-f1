@@ -69,7 +69,7 @@ function addSpan(today, n, unit, business) {
 const COUNTED_FROM =
   /^ (?:of|from|after|following|since|before|prior(?: to)?|ahead(?: of)?|later|thereafter|afterwards?|beforehand|in advance|earlier)\b/i;
 const FROM_TODAY =
-  /^ (?:of|from|after|following) (?:today|now|(?:(?:the )?(?:date|day|receipt) (?:of )?|(?:you (?:receive|get|read)|receiving|getting|reading) )*(?:this|our) (?:e-?mail|message|letter|notice|notification)|(?:the )?(?:date of )?(?:receipt|notification))\b/i;
+  /^ (?:of|from|after|following) (?:today|now|(?:(?:the )?(?:date|day|receipt) (?:of |on )?|(?:you (?:receive|get|read)|receiving|getting|reading) )*(?:this|our) (?:e-?mail|message|letter|notice|notification)|(?:the )?(?:date of )?(?:receipt|notification))\b/i;
 // "You have 30 days to answer after service" and "Once you are served, you have 30 days" may count from today or not.
 // "30 days upon entry of judgment", "60 days past the end of your program", "30 days, running from entry of the order".
 const STARTS_AT =
@@ -81,6 +81,7 @@ const STARTS_ONCE_SENT = /(?:\bwill|['\u2019]ll) (?:(?:send|mail|e-?mail|give|is
 // A new address is due 10 days from the move, which the text may not date.
 const MOVED = /\b(?:new|change of|changed|updated) address\b/i;
 const FROM_THIS = /\b(?:this|our) (?:e-?mail|message|letter|notice|notification)\b/i;
+const ON_RECEIPT = /\b(?:recei\w+|get|getting|read|reading|today|now|notification of)\b/i;
 // The year of a start written without one is the year that puts it closest to today.
 const nearest = ({ y, m, d }, today) => {
   if (!m) return null;
@@ -299,9 +300,14 @@ const HOLIDAYS = { "new year": "01-01", "new years day": "01-01", "new years eve
 const BY_HOLIDAY = /\b(?:by|before|until|on|due) (new year(?:['\u2019]?s (?:day|eve))?|valentine['\u2019]?s day|independence day|halloween|veterans day|christmas(?: (?:day|eve))?)\b/gi;
 const MONTH_EDGE = new RegExp(`\\b(?:${UNTIL} |at )(?:the )?(end|last day|first(?: day)?|start|beginning) of (${MONTHS.join("|")})(?:,? (\\d{4}))?\\b(?! \\d)`, "gi");
 const HOLIDAY_NAME = new RegExp(BY_HOLIDAY.source, "i");
+// "By mid-March" stands for the 15th, "early March" for the 5th and "late March" for its last day: [day, last day that fits].
+const PART_DAYS = { early: [5, 10], mid: [15, 20], middle: [15, 20], late: [31, 31] };
+const MONTH_PART = new RegExp(`\\b(?:${UNTIL}|due (?:in|around)) (?:the )?(early|mid|middle|late)(?: of |[ -])(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\b(?:,? (\\d{4})\\b)?(?!\\.? ?\\d)`, "gi");
+const MONTH_PART_NAME = new RegExp(MONTH_PART.source, "i");
 /**
  * The days that a text names without a number, "the end of January" and "New Year's Day": `next` is the first one that
- * isn't behind, and `last` the one before it, when the text gives no year.
+ * isn't behind, and `last` the one before it, when the text gives no year. "Mid-January" stands for more than one day, and
+ * `to` is the last of them.
  */
 export function namedDays(text, today) {
   const thisYear = Number(today.slice(0, 4));
@@ -314,9 +320,20 @@ export function namedDays(text, today) {
       const first = `-${String(MONTHS.indexOf(match[2].toLowerCase()) + 1).padStart(2, "0")}-01`;
       return days(match, (y) => (/first|start|beginning/i.test(match[1]) ? `${y}${first}` : monthEnd(`${y}${first}`)), Number(match[3]));
     }),
+    ...[...text.matchAll(MONTH_PART)].map((match) => {
+      const [day, to] = PART_DAYS[match[1].toLowerCase()];
+      const month = String(MONTHS.findIndex((name) => name.startsWith(match[2].slice(0, 3).toLowerCase())) + 1).padStart(2, "0");
+      const on = (y, d = day) => [`${y}-${month}-${String(d).padStart(2, "0")}`, monthEnd(`${y}-${month}-01`)].sort()[0];
+      const found = days(match, on, Number(match[3]));
+      return { ...found, to: on(Number(found.next.slice(0, 4)), to) };
+    }),
     ...[...text.matchAll(BY_HOLIDAY)].map((match) => days(match, (y) => `${y}-${HOLIDAYS[match[1].toLowerCase().replace(/['\u2019]/g, "")]}`, 0)),
   ];
 }
+// Case counts: "may" and "march" are words, too.
+const MONTH_WORD = new RegExp(`(?:[\\w'\u2019-]+ ){0,4}(?<!\\d(?:st|nd|rd|th)?(?: of)? )\\b(${MONTHS.map((name) => name[0].toUpperCase() + name.slice(1)).join("|")})\\b(?! (?:i|we|you|be|not|the)\\b)(?!\\.? ?\\d{1,2}(?!\\d))`, "g");
+/** The months that a text names with no day beside them, "the second Monday of March": the number of each and its wording. */
+export const monthsNamed = (text) => [...String(text || "").replace(/\s+/g, " ").matchAll(MONTH_WORD)].map(([wording, name]) => ({ month: MONTHS.indexOf(name.toLowerCase()) + 1, wording }));
 const DAY_OF_DATE = new RegExp(`\\b(?:${WEEKDAY}|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)$`, "i");
 const BY_EVENT = new RegExp(
   `\\b(?:(?:on or before|(?:no|not) later than|prior to|before|until|upon|as soon as|by the time) (?!(?:and|or|now|then|today|tomorrow|tonight|noon|midnight|next|${MONTH})\\b)(?=[a-z])` +
@@ -381,9 +398,10 @@ const SENTENCE_STOP = new RegExp(`(?<!\\b[A-Z])[.!?]${NO_STOP}\\s`, "g");
  * place in the text, a `core` that finds the same time in a quote, and `sure` when the reader is told to act. A window
  * is `anchored` when its sentence names an event ("Prior to the hearing, ..."), so today may not be its start, and `given` when
  * the email itself says that it counts from today ("10 days from today", "of receiving this letter"). One that is
- * `written` names its month ("by the end of March") and has no start.
+ * `written` names its month ("by the end of March") and has no start. `letterDay` is the day that the letter gives for
+ * itself: "within 30 days of this letter" counts from there and is in `elsewhere`, with its `date` and `letter: true`.
  */
-export function relativeDeadlines(text, today) {
+export function relativeDeadlines(text, today, letterDay = null) {
   // One character per run of spaces. The breaks that are left end a line, a list item or a paragraph.
   const lines = unwrap(text).replace(/\s+/g, (gap) => (gap.includes("\n") ? "\n" : " "));
   const flat = lines.replace(/\n/g, " ");
@@ -429,6 +447,12 @@ export function relativeDeadlines(text, today) {
     const now = from && FROM_TODAY.exec(rest);
     const written = from ? datesIn((NEXT_DATE.exec(rest.slice((now || from)[0].length)) || [""])[0]) : [];
     if (now) taken.push([found.end, found.end + now[0].length]); // the "today" in "10 days from today"
+    if (letterDay && letterDay < today && !vague && now && !written.length && FROM_THIS.test(now[0]) && !ON_RECEIPT.test(now[0])) {
+      const days = /business|working|court|school/i.test(kind) || /^weekday/i.test(unitWord);
+      const date = addSpan(letterDay, longer ? Math.min(n, countOf(longer)) : n, unit, days && /day|hour/.test(unit));
+      elsewhere.push({ ...found, sure: false, date, start: letterDay, letter: true, wording: phrase + now[0] });
+      continue;
+    }
     if (vague || (from && (written.length ? !datesOk(today, written) : !now))) {
       // "Within 30 days from January 4": the email gives the start, so the date can be worked out.
       const start = !vague && written.length ? nearest(written[0], today) : null;
@@ -462,7 +486,7 @@ export function relativeDeadlines(text, today) {
     const sure = !unclear && readerActs(place.before, match[0], place.after, place.sentence);
     // "Bring it tomorrow" and "Pay this week" are limits when they tell the reader to act.
     const asked = sure && /^(?:tomorrow|tonight|this (?:week|month)|next (?:mon|tues|wednes|thurs|fri|satur|sun)day)$/i.test(match[0]);
-    windows.push({ index: match.index, end, core: match[0].toLowerCase(), limit: limit || asked, from, due, to, longest: to, sure, given: /\b(?:today|tonight)\b/i.test(match[0]), written: MONTH_NAME.test(match[0]) || HOLIDAY_NAME.test(match[0]), wording: match[0] });
+    windows.push({ index: match.index, end, core: match[0].toLowerCase(), limit: limit || asked, part: unclear && MONTH_PART_NAME.test(match[0]), from, due, to, longest: to, sure, given: /\b(?:today|tonight)\b/i.test(match[0]), written: MONTH_NAME.test(match[0]) || HOLIDAY_NAME.test(match[0]), wording: match[0] });
   };
   for (const [pattern, range] of NAMED) for (const match of flat.matchAll(pattern)) named(match, range(today), /\b(?:end|close|by|before|until|on|due|than|EOD|COB)\b/i.test(match[0]));
   const onWeekday = (day) => addDays(today, (day - parseDate(today).getUTCDay() + 7) % 7 || 7);
@@ -487,8 +511,8 @@ export function relativeDeadlines(text, today) {
     const start = /next/i.test(which) ? 1 : 0;
     named(match, [today, inMonth(start) < today ? inMonth(start + 1) : inMonth(start)], true);
   }
-  // "By the last day of January", "at the end of March 2027".
-  for (const { match, next } of namedDays(flat, today)) named(match, [today, next], true);
+  // "By the last day of January", "at the end of March 2027", "by mid-March".
+  for (const { match, next, to } of namedDays(flat, today)) named(match, to ? [today, to, next] : [today, next], true, Boolean(to));
 
   const written = foreignDates(flat);
   for (const match of flat.matchAll(FOREIGN)) {
