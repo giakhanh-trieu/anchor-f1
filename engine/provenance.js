@@ -1,6 +1,6 @@
 // Inbox provenance: the sentence of the pasted text that a result came from, with the date phrase located so the
 // card can highlight it. Pure and client-side, so it works the same for offline and live results.
-import { NO_STOP } from "./ai-tasks.js";
+import { NO_STOP, unwrap } from "./ai-tasks.js";
 
 const MONTH_NAMES = [
   ["january", "jan"], ["february", "feb"], ["march", "mar"], ["april", "apr"], ["may"], ["june", "jun"],
@@ -16,17 +16,16 @@ const MIN_SHARE = 0.4;
 const isISO = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
 const SENTENCE_END = new RegExp(`(?<=[A-Za-z0-9)\\]"”%][.!?])(?<!\\b[A-Z]\\.[A-Z]\\.)${NO_STOP}\\s+(?=[A-Z0-9"“(])`);
-/** Split pasted text into trimmed sentences: one per line break, then at ". " before a capital or digit ("U.S." and "Jan. 8" are not an end). */
+/** Split pasted text into trimmed sentences: one per line break that doesn't just wrap a line, then at ". " before a capital or digit ("U.S." and "Jan. 8" are not an end). */
 export function splitSentences(text) {
-  return String(text || "")
-    .replace(/\r\n?/g, "\n")
+  return unwrap(text)
     .split(/\n+/)
-    .flatMap((line) => line.replace(/\s+/g, " ").split(SENTENCE_END))
+    .flatMap((line) => line.replace(/\s+/g, " ").split(/(?<=[。！？])/).flatMap((part) => part.split(SENTENCE_END)))
     .map((s) => s.trim())
     .filter(Boolean);
 }
 
-/** Where `iso` is written in `text` ("December 2", "Dec. 2nd", "12/2", "2 December 2026", "2026-12-02"), or null. */
+/** Where `iso` is written in `text` ("December 2", "Dec. 2nd", "December 2–12", "12/2", "2 December 2026", "2026-12-02"), or null. */
 export function findDatePhrase(text, iso) {
   if (!isISO(iso) || !text) return null;
   const [y, m, d] = iso.split("-").map(Number);
@@ -36,6 +35,8 @@ export function findDatePhrase(text, iso) {
   const forms = [
     // Month first: "December 2", "Dec. 2nd, 2026"
     [new RegExp(`\\b(?:${names})\\.?\\s+${day}(?:st|nd|rd|th)?(?!\\d)(?:,?\\s+(\\d{4})\\b)?`, "gi"), 1],
+    // The last day of a range: "December 2–12, 2026"
+    [new RegExp(`\\b(?:${names})\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?(?:\\s?[-–—]\\s?|\\s(?:to|through|and)\\s)${day}(?:st|nd|rd|th)?(?!\\d)(?:,?\\s+(\\d{4})\\b)?`, "gi"), 1],
     // Day first: "2 December 2026"
     [new RegExp(`(?<![\\d/])${day}(?:st|nd|rd|th)?[\\s-]+(?:(?:day )?of\\s+)?(?:${names})\\b(?:\\.?,?[\\s-]+(\\d{4})\\b)?`, "gi"), 1],
     // U.S. numeric: "12/2", "12/02/2026", "12/2/26"

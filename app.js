@@ -4,7 +4,7 @@ import { RULE_BY_ID, WATCH_SEED } from "./data/rules.js";
 import { PERSONA, SEED_ITEMS, SAMPLES, DOCUMENTS, DEMO_TODAY } from "./data/persona.js";
 import { FEATURES } from "./features/index.js";
 import { deriveDeadlines, statusShield, riskOf, daysBetween, addDays, todayISO, parseDate, tripAfterProgramEnd } from "./engine/rules-engine.js";
-import { initI18n, langButton } from "./i18n/index.js";
+import { hasEntry, initI18n, langButton } from "./i18n/index.js";
 import { annotate } from "./glossary.js";
 import { AI_SETTINGS } from "./engine/ai-tasks.js";
 import { recordedLabel, recordedDay, RECORDED_TITLE, STATIC_BADGE, STATIC_BADGE_TITLE } from "./engine/replay.js";
@@ -403,8 +403,9 @@ function viewToday() {
   const in14 = open.filter((i) => daysBetween(TODAY, i.date) <= 14);
   const crit = open.filter((i) => ["overdue", "critical"].includes(risk(i)) && daysBetween(TODAY, i.date) <= 14);
   const cash = moneySplit(items, TODAY);
-  const counts = Object.fromEntries(CATS.map((c) => [c, items.filter((i) => i.category === c).length]));
-  const shown = state.filter === "all" ? items : items.filter((i) => i.category === state.filter);
+  const catOf = (i) => (CATS.includes(i.category) ? i.category : "other");
+  const counts = Object.fromEntries([...CATS, "other"].map((c) => [c, items.filter((i) => catOf(i) === c).length]));
+  const shown = state.filter === "all" ? items : items.filter((i) => catOf(i) === state.filter);
 
   const groups = [];
   for (const it of shown) {
@@ -494,7 +495,8 @@ function viewToday() {
     <h2>Timeline</h2>
     <div class="chips" role="group" aria-label="Filter by category">
       <button class="chip" type="button" data-filter="all" aria-pressed="${state.filter === "all"}">All <span class="n">${items.length}</span></button>
-      ${CATS.filter((c) => counts[c])
+      ${[...CATS, "other"]
+        .filter((c) => counts[c])
         .map(
           (c) =>
             `<button class="chip" type="button" data-filter="${c}" aria-pressed="${state.filter === c}">${c[0].toUpperCase() + c.slice(1)} <span class="n">${counts[c]}</span></button>`,
@@ -708,18 +710,20 @@ function resultCard(found, idx, timeline) {
   const act = engineAction(found);
   if (act) notes.why = notes.why.replace(SET_DATE_NOTE, "").replace(REPLACED_NOTE, "").trim();
   // "Check this date: …" gets its own line, which the Chinese interface translates.
-  const [, why = "", note = ""] = /^([\s\S]*?)\s*(Check this date: [\s\S]*)?$/.exec(notes.why) || [];
+  const [, why = "", note = ""] = /^([\s\S]*?)\s*((?:Check this date: |The email gives ")[\s\S]*)?$/.exec(notes.why) || [];
   // The model's own words stay as written; the browser extractor's explanations have Chinese entries.
   const asWritten = (state.lastRecorded || state.engine === "qoder") && !found.counted ? " data-i18n-skip" : "";
+  // A title the app writes itself has a Chinese entry; one made of the email's words stays as written.
+  const ownWords = hasEntry(it.title) ? "" : " data-i18n-skip";
   return `
   <article class="item r-${r}">
     <div class="datebox">${valid ? `<div class="m">${MONTHS[parseDate(it.date).getUTCMonth()]}</div><div class="d">${parseDate(it.date).getUTCDate()}</div>` : `<div class="m">TBD</div><div class="d">·</div>`}</div>
     <div style="min-width:0">
-      <div class="item-title">${txt(it.title)}</div>
+      <div class="item-title"${ownWords}>${txt(it.title)}</div>
       <div class="item-meta"><span class="when">${it.counted ? "Date not known" : when(it.date)}</span>${it.counted ? `<span class="when" data-i18n-skip>${esc(it.counted)}</span>` : ""}${riskPill(r)}${catPill(it.category)}</div>
       ${act}
       ${why ? `<p class="item-why"${asWritten}>${txt(why)}</p>` : ""}
-      ${note ? `<p class="item-check term-skip">${txt(note)}</p>` : ""}
+      ${(note ? note.split(/ (?=Check this date: |The email gives ")/) : []).map((n) => `<p class="item-check term-skip">${txt(n)}</p>`).join("")}
       ${it.steps?.length ? `<ol class="steplist"${asWritten}>${it.steps.map((s) => `<li>${txt(s)}</li>`).join("")}</ol>` : ""}
       ${prov}
       <div class="item-foot">${inboxSource(it, Boolean(prov))}${checked ? `<span class="src src-checked" title="The rule engine read the same date from this email or your profile">${icon("check", 13)}Date checked</span>` : ""}${it.ruleId && RULE_BY_ID[it.ruleId] ? `<span class="faint" style="font-size:12px">Rule: ${esc(RULE_BY_ID[it.ruleId].title)}</span>` : ""}</div>
