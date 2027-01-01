@@ -26,15 +26,54 @@ const EITHER_WAY = /\b(since|as of|effective|last|previous|moving|moves|move)\b/
 // A deadline word right before the date ("by", "due", "before") always means the next occurrence.
 const DEADLINE_CUE = /\b(?:by|before|due(?: on| by)?|until|no later than|deadline(?: is)?)\s*(?:on\s*)?$/i;
 const NEAR_PAST_DAYS = 183;
-// A day of the last three months is that day, and not the one a year ahead. In the letters this was measured on, a day
-// without a year and without a word like "next" lay up to 83 days back or up to 271 days ahead, which is 94 days after
-// the same day of the year before.
-const JUST_PASSED_DAYS = 92;
+// A day of the last two months is that day, and not the one a year ahead. For the month after that the words decide, and
+// either way there is a card whose note says so: in letters, a day 63 to 95 days back was as often the coming one.
+const JUST_PASSED_DAYS = 62;
+const IN_DOUBT_DAYS = 95;
+// A day that is less than three months ahead is not read as one of last year on a past verb alone ("she said it was due").
+const LONG_PAST_DAYS = 275;
 // "The old forms were due November 20": the date was the deadline and is not pushed on to next year.
 const WAS_DUE = /\b(?:was|were)(?: (?:originally|previously|first|initially))?(?: (?:due|set|scheduled|planned))?(?: (?:for|on|by|before))? $|\b(?:originally|previously) (?:(?:due|set|scheduled|planned) )?(?:(?:for|on|by) )?$/i;
 
 // "Overdue since December 1", "you missed the December 1 deadline": gone, however long ago.
 const OVERDUE = /\b(?:(?:overdue|past due|late|unpaid|outstanding|expired) (?:since|from|as of)(?: the)?|(?<!\b(?:i|we|he|she|if you) )missed (?:the|your|our|an?)|(?:was|were|had) to (?:(?!by\b)\w+ ){1,5}(?:by|before|on)) $/i;
+
+// "Your bill was due March 5" is over, "the deadline was March 5" may be one that has moved, and "your hearing was
+// scheduled for March 5" can lie ahead.
+const WAS_OWED = /\b(?:was|were)(?: \w+)? due(?: (?:on|by|before))? $/i;
+const WAS_SET = /\b(?:set|scheduled|planned)(?: (?:for|on|by|before))? $/i;
+// "Your bill due July 20 is now overdue", "(PAST DUE)", and the milder "has not been paid".
+const LATE = /\b(?:is|are|now|still|remains?|already|currently|and) (?:overdue|past[- ]due|unpaid)\b(?! (?:after|if|when|once|on|by|unless)\b)|\((?:overdue|past[- ]due|late|unpaid)\)|^\W*(?:overdue|past[- ]due)\b/i;
+const NEVER_PAID = /\b(?:has|have)(?: still)?(?: not|n['’]t)(?: yet)? been (?:paid|received)\b|\b(?:never|not|haven['’]t|hasn['’]t|didn['’]t) (?:yet )?(?:paid|pay|received?)\b/i;
+const PERHAPS = /\b(?:if|unless|when|once|or|will|would|any|becomes?)\b[^,;.]*$/i;
+const OWED_ON = /(?<!\b(?:is|are|be) )\b(?:due|owed)(?: on| by| back)?:? $|\b(?:from|dated) $/i;
+const OWED_THING = /^ (?:(?!and\b|or\b)[\w-]+ )?(?:payment|bill|rent|invoice|fee|balance|installment|charge|deposit|tuition|dues)\b/i;
+/** "late" or "not paid" when the sentence says so about what was due on this date, and not only "if" it is late. */
+function paidLate(sentence, date) {
+  const before = sentence.slice(Math.max(0, date.index - 200), date.index);
+  const after = sentence.slice(date.end, date.end + 200);
+  if (!OWED_ON.test(before) && !WAS_DUE.test(before) && !OWED_THING.test(after)) return null;
+  const near = `${before}${sentence.slice(date.index, date.end)}${after}`;
+  const said = (pattern) => {
+    const found = pattern.exec(near);
+    return found && !PERHAPS.test(near.slice(0, found.index));
+  };
+  return said(LATE) || (WAS_DUE.test(before) && said(NEVER_PAID)) ? "late" : said(NEVER_PAID) ? "not paid" : null;
+}
+
+// For a day two to three months back, the verb before it decides: "we asked you to send it by November 30" is over, and
+// "the form you received is due November 30" is not.
+const PAST_VERB = /\b(?:was|were|had|did|asked|told|reminded|should have|thank(?:s| you) for)\b/gi;
+const PAST_DONE = /(?<!\b(?:be|is|are|being|get|not) )\b(?:(?:re)?opened|closed|ended|lapsed|expired|passed|held|finished|received|sent|mailed|wrote|paid|returned|raised|met|visited|moved|completed|signed|submitted|arrived|happened|started|began)\b/gi;
+const PRESENT_VERB = /\b(?:is|are|will|must|may|can|needs?|has to|have to|(?:re)?opens?|closes?|ends?|expires?|starts?|begins?|runs?|please|deadline)\b/gi;
+const REPORTED = /\b(?:said|says|told|wrote|thought|heard|explained|mentioned|announced|reminded)\b/i;
+const STILL_IS = /^[^.;]*\bstill (?:is|are|stands)\b(?! (?:unpaid|overdue|past))/i;
+function verbIsPast(sentence, date) {
+  const before = sentence.slice(Math.max(0, date.index - 200), date.index).split(/[.;](?= )/).pop();
+  if (/^ (?:was|were|passed|has passed)\b|^,? (?:we|i|you|he|she|they|(?:the|your|our) [\w-]+) (?:was|were|had|did|wrote|sent|met|paid|held|gave|told|\w+ed)\b/i.test(sentence.slice(date.end))) return true;
+  const last = (pattern) => [...before.matchAll(pattern)].pop()?.index ?? -1;
+  return Math.max(last(PAST_VERB), DEADLINE_CUE.test(before) ? -1 : last(PAST_DONE)) > last(PRESENT_VERB);
+}
 
 // "24 hours for the week of December 7", "timesheets for December 16-31 are due January 4": the time something covers.
 const COVERS = /\b(?:for|covering) (?:the )?(?:(?:week|month|pay period) (?:of|beginning|starting|ending) )?$/i;
@@ -303,7 +342,18 @@ function columnHead(sentences, at, index) {
   return /^\W*return\W*$/i.test(head) && /\b(?:depart\w*|leav(?:e|ing)|flights?|trips?|travel|outbound|arriv\w*)\b/i.test(heads) ? "" : head;
 }
 const WEEK_OF = /\b(by|before)? ?(?:the )?week of (?:monday,? )?(?:the )?$/i;
-const passedNote = (next, monthly) => `This date has passed.${next ? (monthly ? ` If this is a monthly payment, the next one is ${next}.` : ` If the email means next year, it is ${next}.`) : ""}`;
+const passedNote = (next, every) => `This date has passed.${next ? (every ? ` If this is a ${every}, the next one is ${next}.` : ` If the email means next year, it is ${next}.`) : ""}`;
+// How often a payment or a task comes, when its sentence says so. The first one is a period that this file can't count.
+const PERIODS = [
+  ["unknown", /\b(?:semi-?(?:annual(?:ly)?|monthly)|bi-?(?:monthly|annual(?:ly)?)|twice an? (?:week|month|year)|daily|every (?!(?:two|2|other) weeks?\b|(?:three|3) months\b)(?:\w+ )?(?:days|weeks|months|semester|term))\b/i],
+  ["biweekly", /\b(?:bi-?weekly|fortnightly|every (?:two|2|other) weeks?)\b/i],
+  ["weekly", /\b(?:weekly|(?:each|every|per) week)\b/i],
+  ["quarterly", /\b(?:quarterly|(?:each|every) quarter|every (?:three|3) months)\b/i],
+  ["yearly", /\b(?:annual(?:ly)?|yearly|(?:each|every|per) year)\b/i],
+];
+// After December 1 a monthly payment comes on January 1, and not a year later.
+const comesAgain = (sentence) => /^(?:weekly|biweekly|monthly|quarterly)$/.test(periodOf(sentence, false) || "");
+const periodOf = (sentence, everyMonth) => PERIODS.find(([, pattern]) => pattern.test(sentence))?.[0] || (MONTHLY.test(sentence) || (everyMonth && PAID.test(sentence)) ? "monthly" : null);
 // Rent, a bill or an installment comes again next month, and not next year.
 const MONTHLY = /\b(?:rent|monthly|(?:each|every|per) month|installments?|(?:bank|billing|card|account) statements?|(?:car|loan|lease|mortgage|phone|utility|gym|club) (?:payments?|bills?|dues|fees?)|(?:next|upcoming|coming) (?:[\w'’-]+ ){0,3}(?:payments?|bills?|dues))\b/i;
 const EVERY_MONTH = /\b(?:monthly|(?:each|every) month)\b/i;
@@ -312,6 +362,8 @@ const alsoNote = (wordings) => `The email also gives ${wordings.map((wording) =>
 const NOTE_START = '(?:Check this date: |The email (?:also )?gives "|The email says this date |This date has passed\\.)';
 const NOTES = new RegExp(`^([\\s\\S]*?)\\s*(${NOTE_START}[\\s\\S]*)?$`);
 const NEXT_NOTE = new RegExp(` (?=${NOTE_START})`);
+/** True for a date that a note names as the other reading, "it can also mean 2026-09-20": only its year sets it apart. */
+export const needsYear = (text, index) => /can also mean $/.test(String(text).slice(Math.max(0, index - 20), index));
 /** A card's explanation without its notes about the date, and those notes one by one. */
 export function splitNotes(text) {
   const [, why = "", notes = ""] = NOTES.exec(text || "") || [];
@@ -651,6 +703,19 @@ function sentDay(text, letter, today) {
   return days.sort().pop() || today;
 }
 
+// The same, or the date at the head of a letter: where "within 30 days of this letter" starts.
+function letterDayOf(text, letter, today) {
+  const sent = sentDay(text, letter, today);
+  if (sent < today) return sent;
+  const head = text.split(/\n+/).map((line) => line.trim()).filter(Boolean).slice(0, 6);
+  for (const line of head) {
+    const [date] = findDates(line, letter);
+    const day = date?.y && /^(?:letter )?(?:dated? )?$/i.test(line.slice(0, date.index)) && /^\W*$/.test(line.slice(date.end)) ? isoDate(date.y, date.m, date.d) : null;
+    if (day && day <= today && daysBetween(day, today) <= 365) return day;
+  }
+  return null;
+}
+
 // "The next deadline is January 25", "apply by December 15 for next winter": a day just behind us may be the one a year on.
 const AHEAD_BEFORE = /\b(?:next (?!(?:steps?|business|days?|weeks?|months?|time|door|up|to|of)\b)\w+|upcoming|coming (?!(?:up|in|from|to|weeks?|months?|days?)\b)\w+)\b[^.;]*$/i;
 const AHEAD_AFTER = /^[^.;]*\bnext (?:year|winter|spring|summer|fall|autumn|semester|term)\b/i;
@@ -695,14 +760,21 @@ function yearTold(date, sentence, today, sent) {
   return ahead ? next : null;
 }
 
-/** The last time a day without a year came by, when the email means that one: it is recent, or told as gone. */
+/** The last time a day without a year came by, when the email means that one: it is recent, told as gone, or not paid. */
 function dayPassed(date, sentence, today, sent = today) {
   if (date.y != null) return null;
   const [last] = lastAndNext(date, today);
   if (!last) return null;
   const before = sentence.slice(Math.max(0, date.index - 80), date.index);
-  const toldAsGone = () => WAS_DUE.test(before) || (PAST_EVENT.test(clauseOf(sentence, date)) && !DEADLINE_CUE.test(before) && !NEW_DATE.test(before));
-  const meant = daysBetween(last, sent) <= JUST_PASSED_DAYS || OVERDUE.test(before) || (daysBetween(last, today) <= NEAR_PAST_DAYS && toldAsGone());
+  const back = daysBetween(last, today);
+  const owed = paidLate(sentence, date);
+  if (owed === "late" || (owed && back <= LONG_PAST_DAYS)) return last;
+  const toldAsGone = () => {
+    if (WAS_DUE.test(before)) return back <= (WAS_SET.test(before) ? NEAR_PAST_DAYS : LONG_PAST_DAYS) || (date.alone && WAS_OWED.test(before) && !REPORTED.test(before) && !STILL_IS.test(sentence.slice(date.end)));
+    return back <= NEAR_PAST_DAYS && PAST_EVENT.test(clauseOf(sentence, date)) && !DEADLINE_CUE.test(before) && !NEW_DATE.test(before);
+  };
+  const since = daysBetween(last, sent);
+  const meant = since <= JUST_PASSED_DAYS || OVERDUE.test(before) || toldAsGone() || (since <= IN_DOUBT_DAYS && (verbIsPast(sentence, date) || comesAgain(sentence)));
   return meant && !yearTold(date, sentence, today, sent) ? last : null;
 }
 
@@ -1351,7 +1423,8 @@ const ASKS = /\b(?:please|kindly|unless|otherwise|if|must|need|required|have to|
 const ORDERS = /^\W*(?:(?:please|kindly|then|also|and) )?(?:return|start|begin|resume|run|open|turn|play|arrive|come|bring|send|drop|pick|meet|take|make|give|get|leave|keep|book|call|check|clear|claim|collect|remove|empty|vote|buy|order|hand|mail|e-?mail|reserve|attend|join|show|visit|move|finish|complete|fill|upload|confirm|renew|report|request|tell|let us|write)\b(?! of\b)/i;
 // "Is the poster still due March 24?" asks, and tells the reader to do nothing. "Could you send it by March 24?" does.
 const QUESTION = /^\W*(?:(?:hi|hello|hey|dear)[^,]*, )?(?:have|has|had|did|do|does|is|are|was|were|when|what|which|why|how|(?:can|could) you (?:tell|confirm|check))\b(?! you (?:know|forget|remember))[^.]*\?\W*$/i;
-function asksNothing({ sentence, category, rule, role, date, range, stated }) {
+function asksNothing({ sentence, category, rule, role, date, range, stated, done }) {
+  if (done) return true;
   if (stated !== false && date && !rule && !role && QUESTION.test(sentence)) return true;
   // A time to act in, or "Return the keys February 12": the reader has something to do.
   if (/this is its last day/.test(range || "") || ORDERS.test(sentence)) return false;
@@ -1587,8 +1660,8 @@ const eventOf = (wording) => {
 // line loses its subject), and each sentence gives its own card. A deadline counted from a date the email doesn't give
 // ("30 days after the hearing") gets a card with no date, because a date is never guessed: `counted` has its wording.
 // `starts` lists the written dates that a time counts from, which are no deadlines themselves.
-function fromTodayItems(input, sentences, dated, relatives, ctx, today, letter, doc) {
-  const whole = relativeDeadlines(input, today);
+function fromTodayItems(input, sentences, dated, relatives, ctx, today, letter, doc, letterDay) {
+  const whole = relativeDeadlines(input, today, letterDay);
   const key = (found) => `${found.core} ${found.due || ""}`;
   const counted = new Map(whole.windows.map((found) => [key(found), found]));
   const open = new Set(whole.elsewhere.map(key));
@@ -1597,7 +1670,7 @@ function fromTodayItems(input, sentences, dated, relatives, ctx, today, letter, 
   for (const [at, line] of sentences.entries()) {
     const sentence = line.replace(/\s+/g, " ");
     const done = relatives.filter((relative) => relative.sentence.replace(/\s+/g, " ") === sentence).map(({ rel }) => rel);
-    const { windows, elsewhere } = relativeDeadlines(sentence, today);
+    const { windows, elsewhere } = relativeDeadlines(sentence, today, letterDay);
     const category = classifySentence(sentence, doc);
     // The 10-day address rule counts from the move, never from today.
     const matched = matchRule(sentence, category);
@@ -1607,8 +1680,8 @@ function fromTodayItems(input, sentences, dated, relatives, ctx, today, letter, 
     for (const found of [...fromToday, ...elsewhere.filter((e) => !fromToday.some((w) => w.index === e.index))]) {
       if (done.some((rel) => found.index < rel.end && found.end > rel.index)) continue;
       const { sure = false, given = false, written = false } = counted.get(key(found)) || {};
-      if (found.due ? !found.limit || !counted.has(key(found)) || (hasDate && !sure) : !open.has(key(found))) continue;
-      const mention = { sentence, category, rule, amount: extractSentenceAmount(sentence), role: null, date: found.due || found.date || null, stated: false };
+      if (found.due ? !found.limit || !counted.has(key(found)) || (hasDate && !sure && !found.part) : !open.has(key(found))) continue;
+      const mention = { sentence, category, rule, amount: extractSentenceAmount(sentence), role: null, date: found.due || found.date || null, stated: Boolean(found.part) };
       const item = buildItem({ ...mention, action: nameIt(actionTitle(sentence, found), sentences[at - 1]), described: describedTitle(sentence, found) }, ctx);
       delete item.stated;
       // "By the end of January" is a day that the email gives, and is not counted.
@@ -1618,6 +1691,11 @@ function fromTodayItems(input, sentences, dated, relatives, ctx, today, letter, 
       if (found.date) {
         starts.push({ sentence, date: found.start });
         item.why += ` Counted "${found.wording}" from ${found.start}.`;
+        // A letter from December 1 that gives 30 days: the reader should know that they are over.
+        if (found.letter && found.date < today) {
+          item.passed = true;
+          item.why += ` ${passedNote()}`;
+        }
         items.push(item);
         continue;
       }
@@ -1659,9 +1737,11 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
   const ranges = [];
   const letter = numericOrder(input);
   const sent = sentDay(input, letter, day);
+  const letterDay = letterDayOf(input, letter, day);
   // Every date of every sentence as it was read, for the last check.
-  const dated = sentences.map((sentence) => ({ sentence, dates: [], beside: [], monthly: false }));
+  const dated = sentences.map((sentence) => ({ sentence, dates: [], beside: [], period: null }));
   const allDates = sentences.map((sentence) => findDates(sentence, letter));
+  for (const dates of allDates) if (dates.length === 1) dates[0].alone = true;
   // Old dates named in the sentence beside the new one: the new date's sentence => the old wording.
   const oldBeside = new Map();
   const droppedHere = new Set();
@@ -1679,9 +1759,13 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
     const [last] = lastAndNext(date, day);
     const before = sentence.slice(Math.max(0, date.index - 80), date.index);
     const ofNextYear = OF_NEXT_YEAR.test(sentence.slice(date.end));
+    const back = last ? daysBetween(last, day) : 0;
+    const wasDue = WAS_OWED.test(before);
+    const owed = paidLate(sentence, date);
     return {
-      gone: OVERDUE.test(before) || WAS_DUE.test(before),
-      doubt: last && read >= day && !ofNextYear && daysBetween(last, day) <= NEAR_PAST_DAYS ? last : null,
+      wasDue,
+      gone: OVERDUE.test(before) || owed === "late" || (WAS_DUE.test(before) && back <= NEAR_PAST_DAYS),
+      doubt: last && read >= day && !ofNextYear && (back <= NEAR_PAST_DAYS || owed || (date.alone && WAS_DUE.test(before) && !WAS_SET.test(before) && !/\b(?:old|former|original|previous)\b/i.test(before))) ? last : null,
     };
   };
   const everyMonth = EVERY_MONTH.test(input);
@@ -1691,12 +1775,12 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
     // "By the end of January" and "by New Year's Day" are days without a year, too.
     for (const { match, last, next } of namedDays(sentence.replace(/\s/g, " "), day)) {
       if (!last) continue;
-      const found = { y: null, last, next, index: match.index, end: match.index + match[0].length };
+      const found = { y: null, last, next, alone: !dates.length, index: match.index, end: match.index + match[0].length };
       const passed = dayPassed(found, sentence, day, sent);
       const read = passed || yearTold(found, sentence, day, sent) || next;
       dated[at].dates.push({ iso: read, passed: passed ? [passed] : [], next, wording: match[0], index: found.index, end: found.end, ...years(found, sentence, read) });
     }
-    dated[at].monthly = MONTHLY.test(sentence) || (everyMonth && PAID.test(sentence));
+    dated[at].period = periodOf(sentence, everyMonth);
     if (!dates.length && !rels.length) continue;
     const category = classifySentence(sentence, doc);
     const rule = matchRule(sentence, category);
@@ -1821,10 +1905,16 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
       if (notes.has(resolved)) range = [range, notes.get(resolved)].filter(Boolean).join(" ");
       // "By January 20", read on February 3: the reader should know that it was missed.
       const missed = !role && (OVERDUE.test(sentence.slice(0, date.index)) || (DEADLINE_CUE.test(sentence.slice(0, date.index)) && !WAS_DUE.test(sentence.slice(0, date.index)) && !PAST_EVENT.test(sentence)));
-      const passed = resolved < day && date.y == null && (missed || looksAhead(sentence, date));
+      const back = daysBetween(resolved, day);
+      // Two to three months back, every day has a card. One that tells of something finished asks for nothing.
+      const inDoubt = back > JUST_PASSED_DAYS && back <= IN_DOUBT_DAYS;
+      const wasDue = WAS_DUE.test(sentence.slice(0, date.index));
+      const owed = resolved < day && (paidLate(sentence, date) || (date.alone && wasDue && back > JUST_PASSED_DAYS));
+      const passed = resolved < day && date.y == null && (missed || looksAhead(sentence, date) || (!role && (inDoubt || Boolean(owed))));
       mentions.push({
         date: resolved,
         passed,
+        done: passed && inDoubt && !missed && !owed && !wasDue && verbIsPast(sentence, date),
         sentence,
         category,
         rule: dateRule,
@@ -1847,7 +1937,7 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
   if (relative.items.some((item) => item.ruleId === "i20-travel")) {
     derived = derived.filter((item) => item.title !== LATE_SIGNATURE_TITLE);
   }
-  const soon = fromToday ? fromTodayItems(input, sentences, dated, relative.placed, ctx, day, letter, doc) : { items: [], starts: [] };
+  const soon = fromToday ? fromTodayItems(input, sentences, dated, relative.placed, ctx, day, letter, doc, letterDay) : { items: [], starts: [] };
   const items = [...derived, ...relative.items, ...soon.items];
   const offers = new Set();
   const hasSignatureAndTrip =
@@ -1919,7 +2009,7 @@ export function extractOffline(text, { today, programEnd, plannedTrip, fromToday
   const plan = planTrace(unique, day);
   const trace = [plan.extract, plan.classify, plan.ground, plan.reason, plan.write];
 
-  return { items: unique, trace, replaced: replaced.filter((date) => !mentions.some((mention) => mention.date === date)), ranges, dated, computed };
+  return { items: unique, trace, replaced: replaced.filter((date) => !mentions.some((mention) => mention.date === date)), ranges, dated, computed, letterDay };
 }
 
 /* ---------- the last check: what every dated card promises, whatever rule chose its date ---------- */
@@ -1952,7 +2042,7 @@ const note = (item, text) => {
 };
 
 /**
- * No silent year: a day without a year that came by in the last three months, or that is told as gone, stays that day,
+ * No silent year: a day without a year that came by in the last two months, or that is told as gone, stays that day,
  * marked as passed, and the note gives the next one. A card a year away would hide a payment that is only a few days
  * late. A day further back, or one that the email puts ahead, is the coming one, and the note names the day that passed.
  * A day counted a year from a written one ("signed on January 20", so it expires then) is another date: `computed` holds
@@ -1973,18 +2063,23 @@ function keepYear(items, dated, computed, today) {
     const given = own.some((date) => (date.iso === item.date && !date.passed.length) || yearFrom(dated[date.at].sentence, date));
     const last = given ? null : own.flatMap(({ passed }) => passed).find((iso) => iso < item.date);
     if (last) Object.assign(item, { date: last, passed: true });
-    const { gone, next, at } = own[0] || {};
-    const monthly = dated[at]?.monthly;
-    if (item.passed) note(item, passedNote(gone ? null : monthly ? nextMonth(item.date, today) : next || addMonths(item.date, 12), monthly));
+    const { gone, wasDue, next, at } = own[0] || {};
+    const { period, sentence } = dated[at] || {};
+    // "Your rent was due July 10" is one payment that is gone, and not the last of a row.
+    if (item.passed && (gone || period === "unknown" || (wasDue && period))) note(item, passedNote());
+    else if (item.passed && period && period !== "yearly") note(item, passedNote(nextOne(item.date, period, today), `${period} ${period === "monthly" || MONTHLY.test(sentence) || PAID.test(sentence) ? "payment" : "deadline"}`));
+    else if (item.passed) note(item, passedNote(next || addMonths(item.date, 12)));
     const doubt = item.date >= today && own.length && own.every((date) => date.doubt) ? own[0].doubt : null;
     if (doubt && !(item.why || "").includes(doubt)) note(item, yearNote(doubt));
   }
 }
-/** The first day after today that is a whole number of months after a day. */
-function nextMonth(iso, today) {
+/** The first day from today on that is a whole number of periods after a day. */
+function nextOne(iso, period, today) {
+  const days = { weekly: 7, biweekly: 14 }[period];
+  const after = (n) => (days ? addDays(iso, days * n) : addMonths(iso, (period === "quarterly" ? 3 : 1) * n));
   let n = 1;
-  while (addMonths(iso, n) < today) n += 1;
-  return addMonths(iso, n);
+  while (after(n) < today) n += 1;
+  return after(n);
 }
 
 // Words and marks that part two duties in one sentence, each with a date of its own.

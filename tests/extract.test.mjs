@@ -2,10 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { SAMPLES } from "../web/data/persona.js";
-import { addAllPlan, extractOffline, resultStatus, retraceForShown, sameDeadline, shownItem, splitNotes, uniqueShown } from "../web/engine/extract.js";
+import { addAllPlan, extractOffline, needsYear, resultStatus, retraceForShown, sameDeadline, shownItem, splitNotes, uniqueShown } from "../web/engine/extract.js";
 import { LETTERS, EVENTS, UNUSUAL, NOT_YOURS, LABELED, AIMED, UNSEEN } from "./fixtures/deadline-wording.mjs";
 import { EXPLAINS, TOPICS } from "./fixtures/card-topics.mjs";
-import { DONE_CHANGES, FIRST_OR_LAST, MOVED_EVENT, NEXT_ROUND, NEXT_YEAR, NOT_FOR_YOU, ONLY_OFFERED, SAME_DUTY, TOLD_AS_GONE, TWO_DUTIES } from "./fixtures/changed-dates.mjs";
+import { DONE_CHANGES, FIRST_OR_LAST, MOVED_EVENT, NEXT_ROUND, NEXT_YEAR, NOT_FOR_YOU, ONLY_OFFERED, PART_OF_MONTH, SAME_DUTY, SINCE_LETTER, STILL_AHEAD, TOLD_AS_GONE, TWO_DUTIES } from "./fixtures/changed-dates.mjs";
 import { DEADLINES, NO_DEADLINE, WHOLE_LETTERS } from "./fixtures/fresh-deadlines.mjs";
 import { NO_KEYWORD, NOT_THE_RULE, SENTENCES, TRUE_RULE } from "./fixtures/fresh-topics.mjs";
 
@@ -760,7 +760,7 @@ test("a number after a dash is a day only where its clause ends", () => {
   ]) assert.deepEqual(cardsOnFeb3(text).map((item) => item.date), [date], text);
 });
 
-test("a day of the last three months is not shown a year ahead, and a missed deadline says that it passed", () => {
+test("a day of the last two months is not shown a year ahead, and a missed deadline says that it passed", () => {
   for (const text of ["Thank you for submitting your form on January 22.", "We raised $4,200 at the January 16 auction.", "Your classmates finished the food drive on December 18 with 900 cans.", "We received the fee for your next term on January 20."])
     assert.deepEqual(cardsOnFeb3(text), [], text);
   const [missed] = cardsOnFeb3("Please pay your balance by January 20.");
@@ -882,7 +882,7 @@ test("a day that has just passed stays this year's, and its note gives the next 
   for (const [text, dates, next] of NEXT_ROUND) {
     const items = cardsOnFeb3(text).filter((item) => item.date);
     assert.equal(items.map((item) => item.date).sort().join(" "), dates, text);
-    const passed = items.filter((item) => /This date has passed\. If (?:the email means next year, it|this is a monthly payment, the next one) is/.test(item.why));
+    const passed = items.filter((item) => /This date has passed\. If (?:the email means next year, it|this is a \w+ (?:payment|deadline), the next one) is/.test(item.why));
     assert.deepEqual(passed.map((item) => item.why.slice(-11, -1)), next ? [next] : [], text);
     assert.ok(passed.every((item) => item.date < "2027-02-03"), text);
   }
@@ -900,12 +900,44 @@ test("a day that the email puts in the year ahead has its card there, and the no
 });
 
 test("a day that is told as gone never comes back as next year's", () => {
-  for (const [text, date] of TOLD_AS_GONE) {
+  for (const [text, date, next] of TOLD_AS_GONE) {
     const items = cardsOnFeb3(text).filter((item) => item.date);
     assert.equal(items.map((item) => item.date).join(), date, text);
-    assert.ok(items.every((item) => item.why.endsWith("This date has passed.")), text);
+    const note = `This date has passed.${next ? ` If the email means next year, it is ${next}.` : ""}`;
+    assert.ok(items.every((item) => item.why.endsWith(note)), `${text} ${items[0]?.why}`);
   }
-  assert.deepEqual(cardsOnFeb3("The essay was due February 20 and still is.").map((item) => item.date), ["2027-02-20"]);
+  for (const [text, date] of STILL_AHEAD) assert.deepEqual(cardsOnFeb3(text).map((item) => item.date), [date], text);
+  // Past words that don't settle the year leave a note, however far back the day is.
+  for (const text of ["She said the form was due March 1.", "The deadline was March 1.", "We never received the payment due March 1."]) {
+    const [item] = cardsOnFeb3(text);
+    assert.equal(item.date, "2027-03-01", text);
+    assert.match(item.why, /it can also mean 2026-03-01\.$/, text);
+    // The page leaves out this year's number elsewhere. Here both days are March 1, so only the year tells them apart.
+    assert.ok(needsYear(item.why, item.why.indexOf("2026-03-01")), text);
+  }
+  assert.ok(!needsYear("You moved on 2026-12-02.", 13));
+  // Two to three months back, what is finished has a card that asks for nothing.
+  for (const text of ["Your hearing was held on November 16.", "Registration ended November 20."]) assert.equal(cardsOnFeb3(text)[0].title, "Date in the email", text);
+});
+
+test("a part of a month has a day, and the note quotes the email", () => {
+  for (const [text, date, wording] of PART_OF_MONTH) {
+    const items = cardsOnFeb3(text);
+    assert.deepEqual(items.map((item) => item.date), [date], text);
+    assert.ok(items[0].why.includes(`Check this date: the email counts it as "${wording}".`), `${text} ${items[0].why}`);
+  }
+  const both = cardsOnFeb3("Pay the deposit by mid-March and the rest by April 20.");
+  assert.deepEqual(both.map((item) => item.date), ["2027-03-15", "2027-04-20"]);
+  assert.deepEqual(cardsOnFeb3("It snowed a lot in mid-January."), []);
+});
+
+test("a time counted from a letter starts on the day of the letter, when it gives one", () => {
+  for (const [text, date, start] of SINCE_LETTER) {
+    const items = cardsOnFeb3(text);
+    assert.deepEqual(items.map((item) => item.date), [date], text);
+    assert.equal(items[0].why.includes(`from ${start}.`), Boolean(start), `${text} ${items[0].why}`);
+    assert.equal(items[0].why.endsWith("This date has passed."), date < "2027-02-03", text);
+  }
 });
 
 test("an act before an event that has moved keeps its own deadline", () => {

@@ -301,10 +301,13 @@ Tests: 235, all passing (`npm test`).
   change that is wrong, taken back or for somebody else keeps the first date, and "Judge Lin continued the hearing from
   March 9 to April 13" counts as done.
 - A day that has just passed stays this year's, also in "your next rent payment is due February 1", and the card gives
-  next year's date in a note, or next month's for rent and other monthly payments. "The end of January" and "New Year's
+  next year's date in a note, or the next one of a weekly, biweekly, monthly or quarterly payment. "The end of January" and "New Year's
   Day" follow the same rule. A card that is valid until a day shows that day.
 - "Your tuition is overdue since December 1" never becomes next December. "January 30 of next year" and "every January 10"
   are next year's. When a day is three to six months behind, the card shows the coming one and names the one that passed.
+- "Open enrollment ends November 15", read in February, is the coming November, and "we asked you to send it by November 30"
+  is the last one. Both cards name the other day. "The rent was due on August 1 and is still unpaid" never rolls.
+- "By mid-March" has a card for March 15. "Within 30 days of this letter" counts from the letter's own date.
 - A card with the later of two dates always names the earlier one, unless the sentence shows that they are two duties.
   "Reserve a spot by February 13 for the talk rescheduled to February 27" keeps February 13.
 - A change told by a roommate, made for teachers or tied to a doctor's note keeps the first date. "Disregard this if you
@@ -320,4 +323,4 @@ Tests: 235, all passing (`npm test`).
   date of its saved scan.
 - No page scrolls sideways at 390 or 360 px, and the remaining English lines of the Chinese interface are translated.
 
-Tests: 364, all passing (`npm test`).
+Tests: 368, all passing (`npm test`).

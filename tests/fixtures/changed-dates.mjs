@@ -141,9 +141,18 @@ export const NEXT_ROUND = [
   ["Please send the signed form by the end of January.", "2027-01-31", "2028-01-31"],
   ["Your report is due at the beginning of January.", "2027-01-01", "2028-01-01"],
   ["Cancel your plan by New Year's Day.", "2027-01-01", "2028-01-01"],
-  ["Respond to the records request by November 12.", "2026-11-12", "2027-11-12"],
   ["The next census date is January 30.", "2027-01-30", "2028-01-30"],
   ["Your next payment is due February 9.", "2027-02-09"],
+  ["Your weekly rent is due February 1.", "2027-02-01", "2027-02-08"],
+  ["Your next rent payment is due December 1.", "2026-12-01", "2027-03-01"],
+  ["Your biweekly car payment is due January 29.", "2027-01-29", "2027-02-12"],
+  ["Your fortnightly rent is due January 22.", "2027-01-22", "2027-02-05"],
+  ["Your quarterly estimated tax payment is due January 15.", "2027-01-15", "2027-04-15"],
+  ["The annual gym fee is due January 12.", "2027-01-12", "2028-01-12"],
+  ["Your semiannual insurance payment is due January 16.", "2027-01-16"],
+  ["Your bimonthly water bill is due January 16.", "2027-01-16"],
+  ["Submit your weekly timesheet by January 29.", "2027-01-29", "2027-02-05"],
+  ["Please pay by mid-January.", "2027-01-15", "2028-01-15"],
 ];
 
 // A day that the email itself puts in the year ahead. The third entry is the passed day that the note names.
@@ -157,13 +166,38 @@ export const NEXT_YEAR = [
   ["Renew your license every year by January 10.", "2028-01-10", "2027-01-10"],
   ["The membership fee is due each January 5.", "2028-01-05", "2027-01-05"],
   ["The form is due November 1.", "2027-11-01", "2026-11-01"],
+  ["Open enrollment ends November 15.", "2027-11-15", "2026-11-15"],
+  ["Your next visit is November 9.", "2027-11-09", "2026-11-09"],
+  ["Respond to the records request by November 12.", "2027-11-12", "2026-11-12"],
+  ["Your flight credit must be used by November 30.", "2027-11-30", "2026-11-30"],
+  ["The portal opens December 1.", "2027-12-01", "2026-12-01"],
+  ["Winter housing closes December 2.", "2027-12-02", "2026-12-02"],
+  ["Send the form by the end of November.", "2027-11-30", "2026-11-30"],
+  ["The form you received is due November 20.", "2027-11-20", "2026-11-20"],
+  ["We told you that the form is due November 20.", "2027-11-20", "2026-11-20"],
   ["The form is due July 1.", "2027-07-01"],
 ];
 
-// Told as gone: no later day, however long ago it was. [text, the card's day if there is one]
+// Told as gone: no later day, however long ago it was. [text, the card's day if there is one, next year's day if the note gives it]
 export const TOLD_AS_GONE = [
-  ["Your appeal was due November 25.", ""],
-  ["Your appeal was due September 20.", ""],
+  ["Your appeal was due November 25.", "2026-11-25"],
+  ["Your appeal was due September 20.", "2026-09-20"],
+  ["Your appeal was due July 20.", "2026-07-20", "2027-07-20"],
+  ["Your appeal was due March 5.", "2026-03-05", "2027-03-05"],
+  ["The rent was due on August 1 and is still unpaid.", "2026-08-01"],
+  ["The rent was due on March 1 and is still unpaid.", "2026-03-01"],
+  ["The rent was due on January 4 and is still unpaid.", "2027-01-04"],
+  ["Your bill due July 20 is now overdue.", "2026-07-20"],
+  ["Payment due: July 20 (PAST DUE)", "2026-07-20"],
+  ["Your October 20 payment is past due.", "2026-10-20"],
+  ["Second notice: your fee due July 20 has not been paid.", "2026-07-20", "2027-07-20"],
+  ["Your tuition was due on July 10 and has not been paid.", "2026-07-10"],
+  ["Your rent was due July 10.", "2026-07-10"],
+  ["We asked you to send the papers by November 30.", "2026-11-30", "2027-11-30"],
+  ["You should have returned the book by November 24.", "2026-11-24", "2027-11-24"],
+  ["Your hearing was held on November 16.", "2026-11-16", "2027-11-16"],
+  ["On November 14 we wrote to you about your parking permit.", "2026-11-14", "2027-11-14"],
+  ["Thank you for your payment on November 20.", "2026-11-20", "2027-11-20"],
   ["Your tuition is overdue since December 1.", "2026-12-01"],
   ["Your tuition has been overdue since April 20.", "2026-04-20"],
   ["You missed the October 9 deadline, so call us.", "2026-10-09"],
@@ -171,6 +205,45 @@ export const TOLD_AS_GONE = [
   ["I missed the December 15 deadline because I was traveling.", ""],
   ["If you missed the January 20 session, watch the video.", ""],
   ["We met your family on October 12.", ""],
+];
+
+// A day ahead stays, with past words or words about late payment beside it. [text, date]
+export const STILL_AHEAD = [
+  ["If your bill due July 20 is overdue, call us.", "2027-07-20"],
+  ["A late fee applies when your rent due August 1 is still unpaid.", "2027-08-01"],
+  ["The essay was due February 20 and still is.", "2027-02-20"],
+  ["She said the form was due February 12.", "2027-02-12"],
+  ["Payments made after July 20 are overdue.", "2027-07-20"],
+  ["If your bill is not paid by July 20, it is overdue.", "2027-07-20"],
+  ["Your account is past due, so pay by February 20.", "2027-02-20"],
+  ["We have not received the deposit due February 20.", "2027-02-20"],
+  ["Your hearing was scheduled for March 5.", "2027-03-05"],
+  ["The deadline was February 20.", "2027-02-20"],
+];
+
+// A part of a month stands for one of its days, and the note quotes it. [text, date, wording]
+export const PART_OF_MONTH = [
+  ["Please pay by mid-March.", "2027-03-15", "by mid-March"],
+  ["Your form is due mid-March.", "2027-03-15", "due mid-March"],
+  ["Turn in the log by mid February.", "2027-02-15", "by mid February"],
+  ["The report is due by the middle of March.", "2027-03-15", "due by the middle of March"],
+  ["Please pay by early March.", "2027-03-05", "by early March"],
+  ["Please pay by late February.", "2027-02-28", "by late February"],
+  ["Your report is due in mid-April 2028.", "2028-04-15", "due in mid-April 2028"],
+  ["Send the slides before late Sept.", "2027-09-30", "before late Sept"],
+];
+
+// "Of this letter" counts from the day of the letter. [text, date, the day it counts from]
+export const SINCE_LETTER = [
+  ["Date: January 20, 2027\nReply within 30 days of this letter.", "2027-02-19", "2027-01-20"],
+  ["Notice date: January 20, 2027\nYou must appeal within 30 days of this notice.", "2027-02-19", "2027-01-20"],
+  ["Sent: January 28, 2027\n\nPlease pay within 10 days of this email.", "2027-02-07", "2027-01-28"],
+  ["January 20, 2027\n\nDear Ms. Tran,\n\nYou have 30 days from the date of this letter to appeal.", "2027-02-19", "2027-01-20"],
+  ["Letter dated January 20, 2027\nRequest a hearing within 30 days of the date on this letter.", "2027-02-19", "2027-01-20"],
+  ["Date: January 27, 2027\nRespond within 5 business days of this message.", "2027-02-03", "2027-01-27"],
+  ["Date: December 1, 2026\nYou must appeal within 30 days of this letter.", "2026-12-31", "2026-12-01"],
+  ["Date: January 20, 2027\nReply within 30 days of receiving this letter.", "2027-03-05", ""],
+  ["Reply within 30 days of this letter.", "2027-03-05", ""],
 ];
 
 // An act before an event that has moved keeps its own deadline. [text, date]

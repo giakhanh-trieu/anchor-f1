@@ -16,6 +16,7 @@ import {
   upcomingByWeek,
   googleCalendarUrl,
 } from "../engine/calendar.js";
+import { needsYear } from "../engine/extract.js";
 
 export const meta = { id: "calendar", label: "Calendar" };
 
@@ -31,7 +32,7 @@ const level = (ctx, it) => (ctx.h.risk ? ctx.h.risk(it) : null) || it.severity |
 const tone = (lvl) => (lvl === "overdue" || lvl === "critical" ? "red" : lvl === "high" ? "amber" : "accent");
 // A date in another year names it: "return around Jan 12, 2027".
 const humanDates = (ctx, s) =>
-  String(s ?? "").replace(/\b\d{4}-\d{2}-\d{2}\b/g, (m) => (!ctx.h.isISO(m) ? m : m.slice(0, 4) === ctx.today.slice(0, 4) ? ctx.h.shortDate(m) : `${dayLabel(m)}, ${m.slice(0, 4)}`));
+  String(s ?? "").replace(/\b\d{4}-\d{2}-\d{2}\b/g, (m, at, whole) => (!ctx.h.isISO(m) ? m : m.slice(0, 4) === ctx.today.slice(0, 4) && !needsYear(whole, at) ? ctx.h.shortDate(m) : `${dayLabel(m)}, ${m.slice(0, 4)}`));
 const dayLabel = (iso) => `${MONTHS_SHORT[Number(iso.slice(5, 7)) - 1]} ${Number(iso.slice(8))}`;
 // Narrow calendar cells break "I-20" after the hyphen; a non-breaking hyphen (U+2011) keeps form names whole.
 const nbHyphen = (s) => String(s ?? "").replace(/(\w)-(\w)/g, "$1\u2011$2");

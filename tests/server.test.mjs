@@ -450,11 +450,47 @@ test("server: the year of a model's date holds only when the email gives it", as
     ["Renew your license every year by December 10.", "2027-12-10", "2027-12-10", "it can also mean 2026-12-10."],
     ["Fall 2028 graduate applications close December 15.", "2027-12-15", "2027-12-15", "it can also mean 2026-12-15."],
     ["The form is due September 20.", "2027-09-20", "2027-09-20", "it can also mean 2026-09-20."],
+    ["Open enrollment ends October 15.", "2027-10-15", "2027-10-15", "it can also mean 2026-10-15."],
+    ["The rent was due on June 20 and is still unpaid.", "2027-06-20", "2026-06-20", "This date has passed."],
+    ["Your weekly rent is due December 27.", "2027-12-27", "2026-12-27", "the next one is 2027-01-03."],
   ]) {
     const [card] = await agentOn29(text, { date: given, evidence: text });
     assert.equal(card?.date, date, text);
     assert.ok(note ? card.why.endsWith(note) : !/has passed|can also mean/.test(card.why), `${text} ${card.why}`);
   }
+});
+
+test("server: a day in a month that the code can't place stays, with the email's words", async () => {
+  // [text, the model's date, the card's date, what its note says]
+  for (const [text, given, date, note] of [
+    ["Please pay by mid-March.", "2027-03-15", "2027-03-15", "by mid-March"],
+    ["Please pay by mid-March.", "2027-03-17", "2027-03-17", "by mid-March"],
+    ["Please pay by early February.", "2027-02-01", "2027-02-01", "by early February"],
+    ["Turn in the log by mid-December.", "2026-12-15", "2026-12-15", "by mid-December"],
+    ["Your form is due the second Monday of March.", "2027-03-08", "2027-03-08", "the second Monday of March"],
+    ["Rent is payable sometime in May.", "2027-05-01", "2027-05-01", "in May"],
+    ["Your form is due the second Monday of March.", "2027-06-08"],
+    ["You may pay online. Have a good week.", "2027-05-03"],
+    ["May we call you?", "2027-05-03"],
+  ]) {
+    for (const evidence of ["", text]) {
+      const [card] = await agentOn29(text, { date: given, evidence });
+      assert.equal(card?.date, date, text);
+      if (note) assert.match(card.why, new RegExp(`Check this date: the email counts it as "[^"]*${note}[^"]*"\\.`), text);
+    }
+  }
+});
+
+test("server: a time counted from a letter starts on the day of the letter", async () => {
+  const text = "Date: December 15, 2026\n\nReply within 30 days of this letter.";
+  for (const given of ["2027-01-14", "2027-01-28"]) {
+    const [card] = await agentOn29(text, { date: given, evidence: "Reply within 30 days of this letter." });
+    assert.equal(card?.date, "2027-01-14", given);
+    assert.doesNotMatch(card.why, /counted from today/);
+  }
+  const [late] = await agentOn29("Date: November 20, 2026\n\nReply within 30 days of this letter.", "2026-12-20");
+  assert.equal(late?.date, "2026-12-20");
+  assert.match(late.why, /This date has passed\./);
 });
 
 // The model's items for one email that has no other deadline in it, read on December 29, 2026.

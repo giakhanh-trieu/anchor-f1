@@ -34,7 +34,8 @@ const FORMATS = [
 
 // {a} to {d} are dates and {x} and {y} two subjects. `done` marks a change that the sentence tells as a fact, `same` one
 // duty that is named twice, `apart` two duties, `past` a day that is told as gone and `named` a day that the email puts
-// in next year. {e} is the edge of a month ("the end of January") and {o} a day up to eleven months back.
+// in next year. {e} is the edge of a month ("the end of January"), {p} a
+// part of one ("mid-January") and {o} a day up to eleven months back. `every` is how often a payment comes.
 const TEMPLATES = [
   { kind: "done", done: true, text: "The {x} has been moved from {a} to {b}." },
   { kind: "done", done: true, text: "We extended the {x} deadline from {a} to {b}." },
@@ -82,15 +83,26 @@ const TEMPLATES = [
   { kind: "past", past: true, text: "Your {x} was due {o}." },
   { kind: "past", past: true, text: "Your {x} is overdue since {o}." },
   { kind: "past", past: true, text: "You missed the {o} deadline for the {x}." },
+  { kind: "past", past: true, text: "Your {x} was due {o} and is still unpaid." },
+  { kind: "past", past: true, text: "Your {x} due {o} is now overdue." },
   { kind: "year", ahead: true, text: "The {x} for your one-year lease is due by {a}." },
   { kind: "year", ahead: true, text: "Pay for a year of the {x} by {a}." },
   { kind: "named", named: true, text: "The {x} is due by {e} of next year." },
   { kind: "named", named: true, text: "The {x} is due by {a} of next year." },
   { kind: "far", text: "Please send the {x} by {o}." },
+  { kind: "far", text: "Sign-up for the {x} ends {o}." },
+  { kind: "far", text: "Your next {x} is {o}." },
+  { kind: "far", text: "We asked you to send the {x} by {o}." },
+  { kind: "part", ahead: true, text: "Please send the {x} by {p}." },
+  { kind: "part", ahead: true, text: "Your {x} is due {p}." },
+  { kind: "every", ahead: true, every: "weekly", text: "Your weekly {x} is due by {a}." },
+  { kind: "every", ahead: true, every: "quarterly", text: "Your quarterly {x} is due by {a}." },
+  { kind: "every", ahead: true, every: "unknown", text: "Your semiannual {x} is due by {a}." },
 ];
 const MONTHLY = /rent|installment/;
-// A day this far back is a few days late, and a day up to half a year back can still be the one that is meant.
-const JUST_PASSED = 92;
+// A day this far back is a few days late. Up to the next limit the words decide, and there is always a card with a note.
+const JUST_PASSED = 62;
+const IN_DOUBT = 95;
 const HALF_YEAR = 183;
 const yearOn = (iso) => monthsOn(iso, 12);
 const EDGES = [
@@ -109,6 +121,17 @@ function edgeOf(random, today, used) {
   used.add(at(0).slice(5));
   return { iso: at(0), next: at(1), year: false, wording: `${words} ${LONG[month.getUTCMonth()]}` };
 }
+const PARTS = [["early", "05"], ["mid-", "15"], ["the middle of", "15"]];
+/** A part of one of the last three months or the next two, and the same part a year on. */
+function partOf(random, today, used) {
+  const [words, day] = random.pick(PARTS);
+  const [y, m] = today.split("-").map(Number);
+  const month = new Date(Date.UTC(y, m - 1 + random.int(5) - 2, 1));
+  const at = (years) => `${month.getUTCFullYear() + years}-${String(month.getUTCMonth() + 1).padStart(2, "0")}-${day}`;
+  if (used.has(at(0).slice(5))) return partOf(random, today, used);
+  used.add(at(0).slice(5));
+  return { iso: at(0), next: at(1), year: false, wording: `${words}${words.endsWith("-") ? "" : " "}${LONG[month.getUTCMonth()]}` };
+}
 const SUBJECTS = ["lab report", "rent payment", "essay", "insurance form", "exam", "deposit", "hearing", "tuition installment", "appointment"];
 
 /** One sentence, the day it is read on, and its dates with the days they can mean. */
@@ -122,8 +145,9 @@ function build(random, today, used) {
   let offset = first;
   const dates = {};
   if (template.text.includes("{e}")) dates.e = edgeOf(random, today, used);
+  if (template.text.includes("{p}")) dates.p = partOf(random, today, used);
   if (template.text.includes("{o}")) {
-    let iso = addDays(today, -1 - random.int(template.past && !template.text.includes("was due") ? 330 : HALF_YEAR - 30));
+    let iso = addDays(today, -1 - random.int(template.past ? 330 : HALF_YEAR - 30));
     while (used.has(iso.slice(5)) || iso.endsWith("02-29")) iso = addDays(iso, -1);
     used.add(iso.slice(5));
     const [y, m, d] = iso.split("-").map(Number);
@@ -144,7 +168,7 @@ function build(random, today, used) {
   }
   // "January 20, 2027 of next year" says nothing.
   if (template.named && dates.a?.year) return build(random, today, used);
-  const text = template.text.replace(/\{([a-eo])\}/g, (_, slot) => dates[slot].wording).replaceAll("{x}", subject).replace("{y}", other);
+  const text = template.text.replace(/\{([a-eop])\}/g, (_, slot) => dates[slot].wording).replaceAll("{x}", subject).replace("{y}", other);
   return { ...template, monthly: MONTHLY.test(text), text: text.charAt(0).toUpperCase() + text.slice(1), dates: Object.values(dates) };
 }
 
@@ -153,6 +177,13 @@ function monthsOn(iso, n) {
   const [y, m, d] = iso.split("-").map(Number);
   const last = new Date(Date.UTC(y, m + n, 0)).getUTCDate();
   return new Date(Date.UTC(y, m - 1 + n, Math.min(d, last))).toISOString().slice(0, 10);
+}
+/** The first day from today on that is a whole number of periods after a day. */
+function comingOne(iso, every, today) {
+  for (let n = 1; ; n++) {
+    const date = every === "weekly" ? addDays(iso, 7 * n) : monthsOn(iso, every === "quarterly" ? 3 * n : n);
+    if (date >= today) return date;
+  }
 }
 const quotes = (item, date) => splitNotes(item.why).notes.some((note) => new RegExp(`"[^"]*${date.wording}(?!\\d)[^"]*"`).test(note));
 
@@ -170,10 +201,13 @@ function broken(sentence, cards, today) {
     }
     // A day is a year away only when it isn't recent, no word says that it is gone, and the card names the one that passed.
     if (behind > 0 && card.date > shown.iso && (behind <= JUST_PASSED || sentence.past || !notes.includes(shown.iso))) wrong.push(`${shown.iso} is shown as ${card.date}`);
-    if (sentence.past && /means next year|monthly payment/.test(notes)) wrong.push(`${card.date} is told as gone`);
-    if (behind > 0 && sentence.ahead) {
-      const coming = [1, 2, 3, 4].map((n) => monthsOn(shown.iso, n)).find((iso) => iso >= today);
-      if (!notes.includes(sentence.monthly ? coming : shown.next || yearOn(shown.iso))) wrong.push(`no word on the next one for ${card.date}`);
+    if (sentence.past && /a \w+ payment/.test(notes)) wrong.push(`${card.date} is told as gone`);
+    if (behind > JUST_PASSED && behind <= IN_DOUBT && !notes) wrong.push(`${card.date} is in doubt and has no note`);
+    if (sentence.every === "unknown") {
+      if (behind > 0 && /the next one is|means next year/.test(notes)) wrong.push(`a next one for ${card.date}, and nobody knows when`);
+    } else if (card.date < today && behind > 0 && sentence.ahead) {
+      const every = sentence.every || (sentence.monthly && "monthly");
+      if (!notes.includes(every ? comingOne(shown.iso, every, today) : shown.next || yearOn(shown.iso))) wrong.push(`no word on the next one for ${card.date}`);
     }
     if (sentence.apart && sentence.dates.every((date) => cards.some((other) => other.date === date.iso)) && /also gives/.test(notes)) wrong.push(`${card.date} names the date of another duty`);
     if (/says this date replaces/.test(notes) && !sentence.done) wrong.push(`${card.date} "replaces" in a ${sentence.kind} sentence`);
@@ -183,7 +217,10 @@ function broken(sentence, cards, today) {
     }
   }
   const [first] = sentence.dates;
-  if ((sentence.ahead || (sentence.keeps && first.iso >= today)) && !first.year && !cards.some((card) => card.date === first.iso)) wrong.push(`${first.iso} is lost`);
+  const back = first.year ? 0 : daysFrom(first.iso, today);
+  const inDoubt = back > JUST_PASSED && back <= IN_DOUBT;
+  if (sentence.dates.length === 1 && (inDoubt || (sentence.past && back > JUST_PASSED)) && !cards.length) wrong.push(`${first.iso} has no card`);
+  if ((sentence.ahead || (sentence.keeps && first.iso >= today)) && !first.year && !inDoubt && !cards.some((card) => card.date === first.iso)) wrong.push(`${first.iso} is lost`);
   return wrong.map((problem) => `${problem} | read on ${today} | ${sentence.text} | ${cards.map((card) => `${card.date} ${splitNotes(card.why).notes.join(" ")}`).join(" / ") || "no card"}`);
 }
 
